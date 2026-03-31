@@ -1,9 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(find /c/Project/AuctionSystem*/auctionsystem/src/main/java/com/example/auctionsystem/repository -name \"*.java\")",
-      "Bash(find \"c:/Project/AuctionSystem\\(JavaScript\\)/src/repositories\" -type f -name \"*.js\")",
-      "Bash(ls \"c:\\\\Project\\\\AuctionSystem\\(Java\\)\\\\auctionsystem\\\\src\\\\main\\\\java\\\\com\\\\example\\\\auctionsystem\\\\controller\"\")"
-    ]
-  }
-}
