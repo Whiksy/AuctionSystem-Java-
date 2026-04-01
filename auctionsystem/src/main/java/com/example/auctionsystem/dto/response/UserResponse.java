@@ -31,7 +31,7 @@ public class UserResponse {
     private String city;
     private String country;
     private String bio;
-    private byte[] avatar;
+    private String avatarUrl;
     private BigDecimal rating;
     private Integer totalAuctionsWon;
     private Integer totalItemsSold;

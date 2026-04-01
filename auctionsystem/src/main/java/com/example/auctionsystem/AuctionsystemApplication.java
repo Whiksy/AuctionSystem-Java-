@@ -8,6 +8,8 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.core.env.Environment;
+import org.springframework.context.annotation.Bean;
+import org.springframework.web.client.RestTemplate;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -20,6 +22,11 @@ public class AuctionsystemApplication {
 
 	public static void main(String[] args) {
 		SpringApplication.run(AuctionsystemApplication.class, args);
+	}
+
+	@Bean
+	public RestTemplate restTemplate() {
+		return new RestTemplate();
 	}
 
 	@EventListener(ApplicationReadyEvent.class)
@@ -48,10 +55,10 @@ public class AuctionsystemApplication {
 		log.info("""
 
 			-----------------------------------------------------------------------------------
-				Ứng dụng '{}' đang chạy!
-				- Truy cập cục bộ (Local): \t{}://localhost:{}{}
-				- Truy cập mạng (Network): \t{}://{}:{}{}
-				- Hồ sơ kích hoạt (Profile): \t{}
+				Ung dung '{}' dang chay!
+				- Truy cap cuc bo (Local): \t{}://localhost:{}{}
+				- Truy cap mang (Network): \t{}://{}:{}{}
+				- Ho so kich hoat (Profile): \t{}
 			-----------------------------------------------------------------------------------""",
 				 appName,
 				 protocol, serverPort, contextPath,

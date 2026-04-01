@@ -3,6 +3,7 @@ package com.example.auctionsystem.service;
 import com.example.auctionsystem.config.MomoConfig;
 import com.example.auctionsystem.dto.response.PaymentResponse;
 import com.example.auctionsystem.entity.*;
+import com.example.auctionsystem.entity.Wallet;
 import com.example.auctionsystem.exception.NotFoundException;
 import com.example.auctionsystem.exception.ValidationException;
 import com.example.auctionsystem.repository.PaymentRepository;
@@ -10,6 +11,7 @@ import com.example.auctionsystem.repository.AuctionRepository;
 import com.example.auctionsystem.repository.UserRepository;
 import com.example.auctionsystem.logger.LoggerFactory;
 import com.example.auctionsystem.utils.CryptoUtils;
+import com.example.auctionsystem.repository.WalletRepository;
 import com.example.auctionsystem.logger.LoggerFactory.AppLogger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -40,6 +42,7 @@ public class PaymentService {
     private final AuctionRepository auctionRepository;
     private final UserRepository userRepository;
     private final WalletService walletService;
+    private final WalletRepository walletRepository;
     private final MomoConfig momoConfig;
     private final AppLogger logger = LoggerFactory.getLogger("PaymentService");
     
@@ -47,12 +50,14 @@ public class PaymentService {
                          AuctionRepository auctionRepository,
                          UserRepository userRepository,
                          WalletService walletService,
+                         WalletRepository walletRepository,
                          MomoConfig momoConfig
     ) {
         this.paymentRepository = paymentRepository;
         this.auctionRepository = auctionRepository;
         this.userRepository = userRepository;
         this.walletService = walletService;
+        this.walletRepository = walletRepository;
         this.momoConfig = momoConfig;
     }
     
@@ -132,6 +137,16 @@ public class PaymentService {
     }
     
     /**
+     * Lấy thông tin thanh toán theo transactionId (MoMo order ID)
+     */
+    @Transactional(readOnly = true)
+    public PaymentResponse getPaymentByTransactionId(String transactionId) {
+        Payment payment = paymentRepository.findByTransactionId(transactionId)
+            .orElseThrow(() -> new NotFoundException("Không tìm thấy thanh toán", "Payment"));
+        return convertToPaymentResponse(payment);
+    }
+
+    /**
      * Lấy danh sách thanh toán của người dùng
      */
     @Transactional(readOnly = true)
@@ -207,9 +222,19 @@ public class PaymentService {
 
         // 3. Cập nhật trạng thái giao dịch
         Integer resultCode = (Integer) payload.get("resultCode");
+        BigDecimal amount = new BigDecimal(payload.get("amount").toString());
+
         if (resultCode == 0) {
             updatePaymentStatus(payment.getId(), Payment.PaymentStatus.SUCCESS, String.valueOf(payload.get("transId")), orderId);
             logger.info("Momo IPN: Cập nhật giao dịch {} thành CÔNG.", orderId);
+
+            // CỘNG TIỀN VÀO VÍ NGƯỜI DÙNG
+            Wallet wallet = walletRepository.findByUserId(payment.getUser().getId())
+                    .orElseThrow(() -> new NotFoundException("Không tìm thấy ví cho người dùng " + payment.getUser().getId(), "Wallet"));
+            wallet.setBalance(wallet.getBalance().add(amount));
+            wallet.setTotalDeposited(wallet.getTotalDeposited().add(amount));
+            walletRepository.save(wallet);
+            logger.info("Đã cộng {} vào ví của người dùng {}", amount, payment.getUser().getId());
         } else {
             payment.setStatus(Payment.PaymentStatus.FAILED);
             payment.setErrorMessage((String) payload.get("message"));

@@ -11,11 +11,12 @@ import com.example.auctionsystem.security.SecurityUtils;
 import com.example.auctionsystem.logger.LoggerFactory;
 import com.example.auctionsystem.logger.LoggerFactory.AppLogger;
 import lombok.extern.slf4j.Slf4j;
+
+import com.example.auctionsystem.service.BiddingService;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -37,11 +38,13 @@ public class UserController {
     
     private final UserService userService;
     private final SecurityUtils securityUtils;
+    private final BiddingService biddingService;
     private final AppLogger logger = LoggerFactory.getLogger("UserController");
     
-    public UserController(UserService userService, SecurityUtils securityUtils) {
+    public UserController(UserService userService, SecurityUtils securityUtils, BiddingService biddingService) {
         this.userService = userService;
         this.securityUtils = securityUtils;
+        this.biddingService = biddingService;
     }
     
     /**
@@ -72,17 +75,6 @@ public class UserController {
     }
     
     /**
-     * Lấy thông tin người dùng khác
-     * GET /api/users/{id}
-     */
-    @GetMapping("/{id}")
-    public ResponseEntity<UserResponse> getUserById(@PathVariable Integer id) {
-        logger.info("Lấy thông tin người dùng", id);
-        UserResponse user = userService.getUserProfile(id);
-        return ResponseEntity.ok(user);
-    }
-
-    /**
      * Gửi yêu cầu trở thành người bán
      * POST /api/users/request-seller
      */
@@ -93,6 +85,20 @@ public class UserController {
         String message = userService.requestSellerRole(userId);
         return ResponseEntity.ok(Map.of("success", true, "message", message));
     }
+
+    /**
+     * Lấy lịch sử đặt giá của người dùng hiện tại
+     */
+    @GetMapping("/bids")
+    public ResponseEntity<?> getMyBids(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int limit) {
+        
+        Integer userId = securityUtils.getCurrentUserId();
+        // Trả về thẳng đối tượng Page (hoặc bọc trong Map tùy theo cách Frontend đọc dữ liệu)
+        return ResponseEntity.ok(biddingService.getBidsByBidder(userId, page, limit));
+    }
+
 
     /**
      * Lấy danh sách các phiên đấu giá người dùng đang tham gia
@@ -120,5 +126,16 @@ public class UserController {
         logger.info("Lấy danh sách đấu giá đã thắng", userId);
         Page<AuctionResponse> auctions = userService.getWonAuctions(userId, page, limit);
         return ResponseEntity.ok(auctions);
+    }
+
+    /**
+     * Lấy thông tin người dùng khác (ĐỂ XUỐNG CUỐI CÙNG TRÁNH LỖI OVERLAP ROUTE)
+     * GET /api/users/{id}
+     */
+    @GetMapping("/{id}")
+    public ResponseEntity<UserResponse> getUserById(@PathVariable Integer id) {
+        logger.info("Lấy thông tin người dùng", id);
+        UserResponse user = userService.getUserProfile(id);
+        return ResponseEntity.ok(user);
     }
 }

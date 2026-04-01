@@ -131,7 +131,17 @@ class AdminApp {
             if (response.ok) {
                 const json = await response.json();
                 const userData = json.data || json;
-                if (!(userData.roles || []).includes('Admin')) {
+                
+                let rawRoles = userData.roles || userData.role || userData.authorities || [];
+                if (typeof rawRoles === 'string') rawRoles = [rawRoles];
+                const roles = rawRoles.map(r => {
+                    if (typeof r === 'string') return r.toUpperCase().replace('ROLE_', '');
+                    if (r && r.name) return r.name.toUpperCase().replace('ROLE_', '');
+                    if (r && r.authority) return r.authority.toUpperCase().replace('ROLE_', '');
+                    return '';
+                });
+                
+                if (!roles.includes('ADMIN')) {
                     showNotification('Bạn không có quyền truy cập trang này', true);
                     setTimeout(() => window.location.href = '/', 2000);
                     return false;
@@ -152,11 +162,14 @@ class AdminApp {
     // Cập nhật DOM trực tiếp để ngăn ngừa rủi ro bảo mật XSS
     updateProfileUI(userData) {
         const nameEl = document.getElementById('userFullName');
-        const emailEl = document.getElementById('userEmail');
+        const emailEl = document.getElementById('userEmail'); // This ID might not exist in admin.html, but it's safe to check
         const avatarEl = document.getElementById('profileAvatar');
-        if (nameEl) nameEl.textContent = userData.name || 'Admin';
-        if (emailEl) emailEl.textContent = userData.email || '';
-        if (avatarEl && userData.avatar) avatarEl.src = userData.avatar;
+        if (nameEl) nameEl.textContent = userData.fullName || userData.name || 'Admin';
+        if (emailEl) emailEl.textContent = userData.email || 'N/A';
+        if (avatarEl) {
+            avatarEl.src = userData.avatarUrl || 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjY2NjIi8+PC9zdmc+';
+            avatarEl.onerror = function() { this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjY2NjIi8+PC9zdmc+'; };
+        }
     }
 
     // --- DASHBOARD ---
@@ -249,30 +262,33 @@ class AdminApp {
         let filtered = data;
         if (searchTerm) {
             filtered = filtered.filter(u => 
-                (u.name || '').toLowerCase().includes(searchTerm) || 
+                (u.name || u.fullName || '').toLowerCase().includes(searchTerm) || 
                 (u.email || '').toLowerCase().includes(searchTerm)
             );
         }
         filtered.sort((a, b) => {
-            const getWeight = (r) => (r || '').includes('Admin') ? 3 : (r || '').includes('Seller') ? 2 : 1;
-            return getWeight(b.role) - getWeight(a.role) || (a.name || '').localeCompare(b.name || '');
+            const getWeight = (r) => (r || '').toUpperCase().includes('ADMIN') ? 3 : (r || '').toUpperCase().includes('SELLER') ? 2 : 1;
+            return getWeight(b.role || b.roles) - getWeight(a.role || a.roles) || (a.name || a.fullName || '').localeCompare(b.name || b.fullName || '');
         });
         tbody.innerHTML = filtered.map(user => {
-            let roleBadge = user.role.includes('Admin') ? 'danger' : user.role.includes('Seller') ? 'warning' : 'primary';
+            const roleStr = user.role || user.roles || '';
+            const nameStr = user.name || user.fullName || 'Chưa có tên';
+            const isActive = user.is_active !== undefined ? user.is_active : user.isActive;
+            let roleBadge = roleStr.toUpperCase().includes('ADMIN') ? 'danger' : roleStr.toUpperCase().includes('SELLER') ? 'warning' : 'primary';
             return `
                 <tr>
                     <td>#${user.id}</td>
                     <td>
                         <div class="d-flex align-items-center">
-                            <img src="${user.avatar || 'https://via.placeholder.com/40'}" class="rounded-circle me-2" width="40" height="40" style="object-fit: cover;">
-                            <div class="fw-bold">${user.name || 'Chưa có tên'}</div>
+                            <img src="${user.avatarUrl || 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjY2NjIi8+PC9zdmc+'}" class="rounded-circle me-2" width="40" height="40" style="object-fit: cover;" onerror="this.onerror=null;this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjY2NjIi8+PC9zdmc+';">
+                            <div class="fw-bold">${nameStr}</div>
                         </div>
                     </td>
                     <td>${user.email}</td>
-                    <td><span class="badge bg-${roleBadge}">${user.role}</span></td>
-                    <td>${user.is_active ? '<span class="badge bg-success">Hoạt động</span>' : '<span class="badge bg-secondary">Bị khóa</span>'}</td>
+                    <td><span class="badge bg-${roleBadge}">${roleStr}</span></td>
+                    <td>${isActive ? '<span class="badge bg-success">Hoạt động</span>' : '<span class="badge bg-secondary">Bị khóa</span>'}</td>
                     <td>
-                        <button class="btn btn-outline-primary btn-sm" onclick="window.adminApp.openEditUserModal(${user.id}, '${user.name}', '${user.email}', '${user.role}')"><i class="fas fa-edit"></i></button>
+                        <button class="btn btn-outline-primary btn-sm" onclick="window.adminApp.openEditUserModal(${user.id}, '${nameStr}', '${user.email}', '${roleStr}')"><i class="fas fa-edit"></i></button>
                         <button class="btn btn-outline-danger btn-sm" onclick="window.adminApp.deleteUser(${user.id})"><i class="fas fa-trash"></i></button>
                     </td>
                 </tr>`;
@@ -290,18 +306,25 @@ class AdminApp {
 
     renderProducts(tbody, data, searchTerm) {
         let filtered = data;
-        if (searchTerm) filtered = filtered.filter(p => (p.Name || '').toLowerCase().includes(searchTerm));
-        tbody.innerHTML = filtered.map(product => `
+        if (searchTerm) filtered = filtered.filter(p => (p.Name || p.name || '').toLowerCase().includes(searchTerm));
+        tbody.innerHTML = filtered.map(product => {
+            const id = product.Id || product.id;
+            const name = product.Name || product.name;
+            const price = product.Price || product.priceStarting;
+            const stock = product.Stock !== undefined ? product.Stock : product.stock;
+            const seller = product.SellerName || product.sellerName || 'Unknown';
+            return `
             <tr>
-                <td>#${product.Id}</td>
-                <td><div class="text-truncate fw-bold" style="max-width: 250px;" title="${product.Name}">${product.Name}</div></td>
-                <td class="text-success fw-bold">${formatVND(product.Price)}</td>
-                <td>${product.Stock > 0 ? `<span class="badge bg-success">${product.Stock} sẵn có</span>` : '<span class="badge bg-danger">Hết hàng</span>'}</td>
-                <td><i class="fas fa-store text-muted"></i> ${product.SellerName || 'Unknown'}</td>
+                <td>#${id}</td>
+                <td><div class="text-truncate fw-bold" style="max-width: 250px;" title="${name}">${name}</div></td>
+                <td class="text-success fw-bold">${formatVND(price)}</td>
+                <td>${stock > 0 ? `<span class="badge bg-success">${stock} sẵn có</span>` : '<span class="badge bg-danger">Hết hàng</span>'}</td>
+                <td><i class="fas fa-store text-muted"></i> ${seller}</td>
                 <td>
-                    <button class="btn btn-outline-danger btn-sm" onclick="window.adminApp.deleteProduct(${product.Id})"><i class="fas fa-trash"></i></button>
+                    <button class="btn btn-outline-danger btn-sm" onclick="window.adminApp.deleteProduct(${id})"><i class="fas fa-trash"></i></button>
                 </td>
-            </tr>`).join('');
+            </tr>`;
+        }).join('');
     }
 
     renderAuctions(tbody, data, searchTerm) {
@@ -316,7 +339,7 @@ class AdminApp {
                     <td>#${auction.id}</td>
                     <td>
                         <div class="d-flex align-items-center">
-                            <img src="${auction.productImage || ''}" width="40" height="40" class="rounded me-2 object-fit-cover" onerror="this.src='https://via.placeholder.com/40'">
+                            <img src="${(auction.imageUrls && auction.imageUrls.length > 0) ? auction.imageUrls[0] : 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjY2NjIi8+PC9zdmc+'}" width="40" height="40" class="rounded me-2 object-fit-cover" onerror="this.onerror=null;this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjY2NjIi8+PC9zdmc+';">
                             <div class="text-truncate fw-bold" style="max-width: 200px;" title="${auction.productName}">${auction.productName}</div>
                         </div>
                     </td>
@@ -336,25 +359,32 @@ class AdminApp {
         let filtered = data;
         if (searchTerm) {
             filtered = filtered.filter(req => 
-                (req.Name || '').toLowerCase().includes(searchTerm) ||
-                (req.Email || '').toLowerCase().includes(searchTerm)
+                (req.Name || req.fullName || '').toLowerCase().includes(searchTerm) ||
+                (req.Email || req.email || '').toLowerCase().includes(searchTerm)
             );
         }
         tbody.innerHTML = filtered.length === 0 
             ? '<tr><td colspan="5" class="text-center">Không có yêu cầu nào</td></tr>'
-            : filtered.map(req => `
+            : filtered.map(req => {
+                const id = req.Id || req.id;
+                const name = req.Name || req.fullName;
+                const email = req.Email || req.email;
+                const avatar = req.avatarUrl || req.Avatar || req.avatar || 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCI+PHJlY3Qgd2lkdGg9IjMwIiBoZWlnaHQ9IjMwIiBmaWxsPSIjY2NjIi8+PC9zdmc+';
+                const date = req.CreatedAt || req.createdAt;
+                return `
             <tr>
-                <td>${req.Id}</td>
+                <td>${id}</td>
                 <td>
                     <div class="d-flex align-items-center">
-                        <img src="${req.Avatar || 'https://via.placeholder.com/30'}" class="rounded-circle me-2" width="30" height="30">
-                        ${req.Name}
+                        <img src="${avatar}" class="rounded-circle me-2" width="30" height="30" onerror="this.onerror=null;this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCI+PHJlY3Qgd2lkdGg9IjMwIiBoZWlnaHQ9IjMwIiBmaWxsPSIjY2NjIi8+PC9zdmc+';">
+                        ${name}
                     </div>
                 </td>
-                <td>${req.Email}</td>
-                <td>${new Date(req.CreatedAt).toLocaleDateString('vi-VN')}</td>
-                <td><button class="btn btn-success btn-sm" onclick="window.adminApp.approveSeller(${req.Id})"><i class="fas fa-check"></i> Duyệt</button></td>
-            </tr>`).join('');
+                <td>${email}</td>
+                <td>${new Date(date).toLocaleDateString('vi-VN')}</td>
+                <td><button class="btn btn-success btn-sm" onclick="window.adminApp.approveSeller(${id})"><i class="fas fa-check"></i> Duyệt</button></td>
+            </tr>`;
+            }).join('');
     }
 
     renderCategories(tbody, data, searchTerm) {

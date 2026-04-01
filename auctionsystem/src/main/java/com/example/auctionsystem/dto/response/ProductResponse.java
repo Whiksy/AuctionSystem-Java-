@@ -38,5 +38,6 @@ public class ProductResponse {
     private String sellerName;
     private BigDecimal sellerRating;
     private LocalDateTime createdAt;
+    private Boolean isInActiveAuction; // Thêm cờ nhận biết sản phẩm đang đấu giá
     private List<ProductImageResponse> images;
 }

@@ -1,34 +1,154 @@
-        const socket = io();
         let token = localStorage.getItem('token');
+        let stompClient = null;
         
+        // THÊM: Hàm in log trực tiếp ra màn hình HTML
+        function printToScreen(title, data) {
+            let debugBox = document.getElementById('onScreenDebug');
+            if (!debugBox) {
+                debugBox = document.createElement('div');
+                debugBox.id = 'onScreenDebug';
+                debugBox.className = 'bg-dark text-success p-3 rounded shadow-lg';
+                debugBox.style.cssText = 'position: fixed; bottom: 10px; right: 10px; width: 450px; height: 350px; overflow-y: auto; z-index: 9999; opacity: 0.95; font-family: monospace; font-size: 12px; border: 1px solid #444;';
+                
+                const closeBtn = document.createElement('button');
+                closeBtn.innerHTML = 'ĐÓNG';
+                closeBtn.className = 'btn btn-sm btn-danger float-end fw-bold';
+                closeBtn.onclick = () => debugBox.style.display = 'none';
+                debugBox.appendChild(closeBtn);
+                
+                const titleEl = document.createElement('h6');
+                titleEl.className = 'text-warning m-0 mb-2 border-bottom pb-2 fw-bold';
+                titleEl.textContent = '🛠️ CONSOLE DEBUG TRANG CHỦ';
+                debugBox.appendChild(titleEl);
+                
+                document.body.appendChild(debugBox);
+            }
+            
+            const logItem = document.createElement('div');
+            logItem.className = 'mb-2 border-bottom border-secondary pb-2';
+            
+            let safeData = "No data";
+            if (typeof data === 'object' && data !== null) {
+                let copy = JSON.parse(JSON.stringify(data));
+                // Rút gọn ảnh base64 để không bị lag web
+                if (copy.content && Array.isArray(copy.content)) {
+                    copy.content.forEach(item => {
+                        if (item.imageUrls && Array.isArray(item.imageUrls)) {
+                            item.imageUrls = item.imageUrls.map(url => (url && url.length > 50) ? url.substring(0, 50) + '...[BASE64 HIDDEN]' : url);
+                        }
+                    });
+                }
+                safeData = JSON.stringify(copy, null, 2);
+            } else {
+                safeData = data;
+            }
+            
+            logItem.innerHTML = `<strong class="text-info">${title}</strong><br><pre class="m-0 text-success mt-1" style="white-space: pre-wrap; word-break: break-all;">${safeData}</pre>`;
+            debugBox.appendChild(logItem);
+            debugBox.scrollTop = debugBox.scrollHeight;
+        }
+
+        // Khởi tạo STOMP WebSocket (Thay thế cho Socket.IO)
+        function connectWebSocket() {
+             try {
+            if (stompClient) {
+                stompClient.deactivate();
+            }
+            
+            const currentToken = localStorage.getItem('token');
+            
+            if (typeof window.StompJs === 'undefined' || typeof window.SockJS === 'undefined') {
+                console.error('Thư viện StompJs hoặc SockJS chưa được tải. Vui lòng kiểm tra thẻ <script> trong file HTML.');
+                return;
+            }
+
+            // Cần đảm bảo bạn đã import SockJS và StompJs trong file HTML
+            stompClient = new window.StompJs.Client({
+                webSocketFactory: () => new window.SockJS('/ws/auction'), // Dùng window.SockJS an toàn hơn
+                connectHeaders: {
+                    Authorization: currentToken ? `Bearer ${currentToken}` : ''
+                },
+                onConnect: (frame) => {
+                    console.log('Đã kết nối WebSocket (STOMP)');
+                    
+                    // Lắng nghe cập nhật giá mới
+                    stompClient.subscribe('/topic/bids', (message) => {
+                        const data = JSON.parse(message.body);
+                        updateBidUI(data);
+                    });
+
+                    // Lắng nghe trạng thái đấu giá (kết thúc, mới)
+                    stompClient.subscribe('/topic/auctions', (message) => {
+                        const data = JSON.parse(message.body);
+                        handleAuctionStatusEvent(data);
+                    });
+                },
+                onStompError: (frame) => {
+                    console.error('Lỗi Broker: ' + frame.headers['message']);
+                }
+            });
+            stompClient.activate();
+             } catch (error) {
+                console.error('Lỗi khi khởi tạo WebSocket (không ảnh hưởng luồng chính):', error);
+             }
+        }
+        
+        // Hàm xử lý lỗi API tập trung để debug
+        function handleApiError(error, context = 'API') {
+            console.group(`❌ API Error in ${context}`);
+            if (error.status) { // Lỗi có cấu trúc từ backend
+                console.error(`[${error.status}] ${error.error || 'Lỗi không xác định'}`);
+                console.error(`Message: ${error.message}`);
+                console.error(`Path: ${error.method || ''} ${error.path || ''}`);
+                console.error(`Timestamp: ${error.timestamp}`);
+                if(error.errors) {
+                    console.error("Validation Details:", error.errors);
+                }
+            } else { // Lỗi Javascript thông thường
+                console.error('An unexpected error occurred:', error);
+            }
+            console.groupEnd();
+            showNotification(error.message || 'Có lỗi xảy ra. Vui lòng thử lại.', true);
+        }
+
         // Hàm cập nhật giao diện Login/Logout
         function updateAuthUI() {
             const authArea = document.getElementById('authButtonArea');
             const userStr = localStorage.getItem('user');
             token = localStorage.getItem('token');
             
-            if (token && userStr) {
+            if (token && userStr) { // Đã đăng nhập
                 const user = JSON.parse(userStr);
-                const roles = user.roles || [];
+                
+                // Xử lý linh hoạt định dạng roles từ Backend (chuỗi, mảng chuỗi, mảng object có chứa 'ROLE_')
+                let rawRoles = user.roles || user.role || user.authorities || [];
+                if (typeof rawRoles === 'string') rawRoles = [rawRoles];
+                
+                const roles = rawRoles.map(r => {
+                    if (typeof r === 'string') return r.toUpperCase().replace('ROLE_', '');
+                    if (r && r.name) return r.name.toUpperCase().replace('ROLE_', '');
+                    if (r && r.authority) return r.authority.toUpperCase().replace('ROLE_', '');
+                    return '';
+                });
                 
                 // Tạo menu dropdown cho người dùng
                 let menuItems = '';
-                if (roles.includes('User')) {
+                if (roles.includes('USER') || roles.includes('BUYER')) {
                     menuItems += `<li><a class="dropdown-item" href="/user.html">Hồ sơ & Đấu giá</a></li>`;
                 }
                 
-                if (roles.includes('Seller')) {
+                if (roles.includes('SELLER')) {
                     menuItems += `<li><a class="dropdown-item fw-bold text-primary" href="/seller.html">Kênh người bán</a></li>`;
                 }
-                if (roles.includes('Admin')) {
+                if (roles.includes('ADMIN')) {
                     menuItems += `<li><a class="dropdown-item fw-bold text-danger" href="/admin.html">Trang quản trị</a></li>`;
                 }
 
                 authArea.innerHTML = `
                     <div class="dropdown ms-3">
                         <button class="btn btn-outline-light dropdown-toggle text-dark border-0" type="button" data-bs-toggle="dropdown">
-                            <img src="${user.avatar || 'https://via.placeholder.com/30'}" class="rounded-circle me-1" style="width: 30px; height: 30px; object-fit: cover;">
-                            ${user.name}
+                            <img src="${user.avatarUrl || user.avatar || 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCI+PHJlY3Qgd2lkdGg9IjMwIiBoZWlnaHQ9IjMwIiBmaWxsPSIjY2NjIi8+PC9zdmc+'}" class="rounded-circle me-1" style="width: 30px; height: 30px; object-fit: cover;" onerror="this.onerror=null;this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCI+PHJlY3Qgd2lkdGg9IjMwIiBoZWlnaHQ9IjMwIiBmaWxsPSIjY2NjIi8+PC9zdmc+';">
+                            ${user.fullName || user.name || 'Người dùng'}
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end">
                             ${menuItems}
@@ -46,6 +166,10 @@
             localStorage.removeItem('token');
             localStorage.removeItem('user');
             token = null;
+            
+            // Kết nối lại WebSoket với tư cách Khách
+            connectWebSocket();
+            
             updateAuthUI();
             loadAuctions(); // Bổ sung: Render lại danh sách để hiển thị nút Đặt Giá
             showNotification('Đã đăng xuất thành công');
@@ -66,7 +190,8 @@
             if (res.ok) {
                 const json = await res.json();
                 const select = document.getElementById('categoryFilter');
-                const categories = json.data || [];
+                // API trả về mảng trực tiếp, không có thuộc tính 'data'
+                const categories = Array.isArray(json) ? json : [];
                 
                 categories.forEach(c => {
                     select.innerHTML += `<option value="${c.id}">${c.name}</option>`;
@@ -86,6 +211,7 @@
                 const min = document.getElementById('minPrice')?.value || '';
                 const max = document.getElementById('maxPrice')?.value || '';
                 const category = document.getElementById('categoryFilter')?.value || '';
+                const showEnded = document.getElementById('showEndedAuctions')?.checked;
 
                 // Tạo query string
                 const params = new URLSearchParams();
@@ -93,16 +219,26 @@
                 if (min) params.append('minPrice', min);
                 if (max) params.append('maxPrice', max);
                 if (category) params.append('category', category);
+                
+                // Gửi tham số status cho Backend xử lý thay vì lọc ở Frontend
+                if (!showEnded) {
+                    params.append('status', 'ACTIVE');
+                } else {
+                    params.append('status', 'ALL'); // Gửi chuỗi 'ALL' để Backend bỏ qua bộ lọc ACTIVE
+                }
 
                 const response = await fetch(`/api/auctions/search?${params.toString()}`);
                 const result = await response.json();
-                let auctions = result.data || result; 
                 
-                // LỌC Ở FRONTEND: Kiểm tra xem người dùng có muốn xem đấu giá đã kết thúc không
-                const showEnded = document.getElementById('showEndedAuctions')?.checked;
-                if (!showEnded) {
-                    auctions = auctions.filter(a => (a.status || '').toUpperCase() === 'ACTIVE');
+                if (!response.ok) {
+                    throw result; // Ném đối tượng lỗi JSON từ backend
                 }
+
+                // Hỗ trợ cả Page object và mảng trực tiếp
+                let auctions = result.content || (Array.isArray(result) ? result : []);
+                
+                // In log ra màn hình HTML
+                printToScreen('DỮ LIỆU TRANG CHỦ (Đấu Giá):', result);
                 
                 const container = document.getElementById('auctionList');
                 container.innerHTML = '';
@@ -115,8 +251,8 @@
                 const template = document.getElementById('auction-card-template');
 
                 auctions.forEach(auction => {
-                    const currentBid = auction.currentBid ?? auction.current_price;
-                    const highestBidder = auction.highestBidderName ?? auction.topBidder ?? 'Chưa có';
+                    const currentBid = auction.currentPrice;
+                    const highestBidder = auction.highestBidderName || 'Chưa có';
                     
                     // Clone template để đảm bảo không bị XSS Attack
                     const clone = template.content.cloneNode(true);
@@ -125,23 +261,26 @@
                     card.setAttribute('data-id', auction.id);
                     
                     const img = clone.querySelector('.item-img');
-                    img.src = auction.productImage || 'https://via.placeholder.com/300x200/eee/aaa?text=No+Image';
+                    img.src = (auction.imageUrls && auction.imageUrls.length > 0) ? auction.imageUrls[0] : 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMjAwIiBmaWxsPSIjZWVlIj48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZmlsbD0iIzU1NSIgZG9taW5hbnQtYmFzZWxpbmU9Im1pZGRsZSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9ImFyaWFsIiBmb250LXNpemU9IjI0Ij5ObyBJbWFnZTwvdGV4dD48L3N2Zz4=';
                     img.alt = auction.productName;
                     img.onclick = () => viewPublicAuctionDetails(auction.id);
-                    img.onerror = function() { this.src='https://via.placeholder.com/300x200/eee/aaa?text=Error'; };
+                    img.onerror = function() { 
+                        console.warn('Không thể tải ảnh cho sản phẩm ID ' + auction.id);
+                        this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMjAwIj48cmVjdCBmaWxsPSIjZWVlIiB3aWR0aD0iMzAwIiBoZWlnaHQ9IjIwMCIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBkeT0iLjNlbSIgZmlsbD0iIzU1NSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9ImFyaWFsIiBmb250LXNpemU9IjI0Ij5FcnJvcjwvdGV4dD48L3N2Zz4='; 
+                    }; 
                     
                     if (auction.reservePrice) {
                         clone.querySelector('.item-badges').innerHTML = `<span class="badge bg-warning text-dark shadow-sm"><i class="fas fa-bolt"></i> Mua đứt: ${formatVND(auction.reservePrice)}</span>`;
                     }
                     
                     clone.querySelector('.item-title').textContent = auction.productName || 'Sản phẩm'; // textContent chống XSS
-                    clone.querySelector('.countdown-timer').setAttribute('data-endtime', auction.endTime);
+                    clone.querySelector('.countdown-timer').setAttribute('data-endtime', auction.endDate);
                     clone.querySelector('.item-price').textContent = formatVND(currentBid);
                     clone.querySelector('.item-bidder').textContent = highestBidder;
                     
                     const actionArea = clone.querySelector('.item-action-area');
                     if ((auction.status || '').toUpperCase() === 'ACTIVE') {
-                        if (currentUserId && currentUserId === auction.productSellerId) actionArea.innerHTML = `<button class="btn btn-secondary w-100" disabled><i class="fas fa-ban"></i> Sản phẩm của bạn</button>`;
+                        if (currentUserId && currentUserId === auction.sellerId) actionArea.innerHTML = `<button class="btn btn-secondary w-100" disabled><i class="fas fa-ban"></i> Sản phẩm của bạn</button>`;
                         else actionArea.innerHTML = `<button class="btn btn-primary w-100" onclick="window.bidModalUI.open(${auction.id})">Đặt giá ngay</button>`;
                     } else if ((auction.status || '').toUpperCase() === 'PROCESSING') {
                         actionArea.innerHTML = `<button class="btn btn-warning w-100" disabled><i class="fas fa-cog fa-spin"></i> Đang xử lý</button>`;
@@ -152,7 +291,8 @@
                     container.appendChild(clone);
                 });
             } catch (e) {
-                console.error('Load auctions error', e);
+                handleApiError(e, 'loadAuctions');
+                document.getElementById('auctionList').innerHTML = `<div class="col-12 text-center text-danger py-5"><h5>Không thể tải dữ liệu</h5><p>${e.message || 'Lỗi kết nối máy chủ.'}</p></div>`;
             }
         }
 
@@ -191,9 +331,9 @@
         // --- BỔ SUNG: XEM CHI TIẾT ẢNH SẢN PHẨM TRÊN TRANG CHỦ ---
         window.viewPublicAuctionDetails = async function(id) {
             try {
-                const res = await fetch(`/api/auctions/${id}`);
-                const data = await res.json();
-                const auction = data.data;
+                const res = await fetch(`/api/auctions/${id}`); // AuctionResponse đã chứa đủ thông tin
+                if (!res.ok) throw new Error('Không thể tải chi tiết đấu giá');
+                const auction = await res.json();
 
                 let modalEl = document.getElementById('publicAuctionModal');
                 if (!modalEl) {
@@ -223,12 +363,12 @@
                 document.getElementById('publicModalDesc').textContent = auction.productDescription || 'Chưa có thông tin mô tả.';
                 
                 const carouselInner = document.getElementById('publicCarouselInner');
-                carouselInner.innerHTML = (auction.images && auction.images.length > 0) 
-                    ? auction.images.map((img, idx) => `<div class="carousel-item ${idx===0?'active':''}"><img src="${img}" class="d-block w-100 object-fit-contain" style="height: 450px;"></div>`).join('')
-                    : `<div class="carousel-item active"><img src="${auction.productImage}" class="d-block w-100 object-fit-cover" style="height: 450px;"></div>`;
+                carouselInner.innerHTML = (auction.imageUrls && auction.imageUrls.length > 0) 
+                    ? auction.imageUrls.map((url, idx) => `<div class="carousel-item ${idx===0?'active':''}"><img src="${url}" class="d-block w-100 object-fit-contain" style="height: 450px;"></div>`).join('')
+                    : `<div class="carousel-item active"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MDAiIGhlaWdodD0iNjAwIiBmaWxsPSIjZWVlIj48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZmlsbD0iIzU1NSIgZG9taW5hbnQtYmFzZWxpbmU9Im1pZGRsZSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9ImFyaWFsIiBmb250LXNpemU9IjI0Ij5ObyBJbWFnZTwvdGV4dD48L3N2Zz4=" class="d-block w-100 object-fit-contain" style="height: 450px;"></div>`;
                 
                 new bootstrap.Modal(modalEl).show();
-            } catch (e) { showNotification('Không thể tải chi tiết', true); }
+            } catch (e) { console.error(e); showNotification('Không thể tải chi tiết', true); }
         };
 
         // --- XỬ LÝ ĐĂNG NHẬP (QUAN TRỌNG) ---
@@ -245,12 +385,21 @@
                 });
 
                 const data = await response.json();
-                const payload = data.data; // Dữ liệu thực sự nằm bên trong data.data
+                
+                if (!response.ok) {
+                    throw data; // Ném lỗi để catch xử lý
+                }
 
-                if (response.ok && payload && payload.token) {
+                // DEBUG: In toàn bộ dữ liệu Backend trả về để kiểm tra
+                console.log('=== DEBUG API LOGIN RESPONSE ===', data);
+
                     // 1. Ghi đè token mới (Xóa sạch nghi ngờ về dữ liệu cũ)
-                    localStorage.setItem('token', payload.token);
-                    localStorage.setItem('user', JSON.stringify(payload));
+                    localStorage.setItem('token', data.token);
+                    localStorage.setItem('user', JSON.stringify(data.user)); // Lưu đối tượng user
+                    token = data.token;
+                    
+                    // Kết nối lại WebSocket kèm Token mới
+                    connectWebSocket();
                     
                     showNotification('Đăng nhập thành công');
                     
@@ -264,21 +413,24 @@
                     loadAuctions(); // Bổ sung: Đồng bộ trạng thái ngay lập tức
 
                     // 4. Kiểm tra quyền và Chuyển hướng
-                    const roles = payload.roles || [];
-                    console.log('User Roles:', roles);
+                    let rawRoles = data.user.roles || data.user.role || data.user.authorities || [];
+                    if (typeof rawRoles === 'string') rawRoles = [rawRoles];
+                    const parsedRoles = rawRoles.map(r => {
+                        if (typeof r === 'string') return r.toUpperCase().replace('ROLE_', '');
+                        if (r && r.name) return r.name.toUpperCase().replace('ROLE_', '');
+                        if (r && r.authority) return r.authority.toUpperCase().replace('ROLE_', '');
+                        return '';
+                    });
+                    console.log('User Roles parsed:', parsedRoles);
 
                     setTimeout(() => {
-                        if (roles.includes('Admin')) {
+                        if (parsedRoles.includes('ADMIN')) {
                             window.location.href = '/admin.html';
                         }
                         // Seller và User sẽ ở lại trang chủ, menu Dropdown đã được cập nhật
                     }, 100); // Delay 1s để user thấy thông báo
-                } else {
-                    showNotification(data.message || 'Đăng nhập thất bại', true);
-                }
             } catch (e) {
-                console.error(e);
-                showNotification('Lỗi kết nối server', true);
+                handleApiError(e, 'Login');
             }
         });
 
@@ -294,7 +446,7 @@
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            name: document.getElementById('regName').value,
+                            fullName: document.getElementById('regName').value,
                             email: document.getElementById('regEmail').value,
                             password: document.getElementById('regPassword').value,
                             role: document.getElementById('regRole').value,
@@ -390,39 +542,44 @@
         });
 
         // Socket events
-        socket.on('bidUpdate', (data) => {
-            // TỐI ƯU: Chỉ cập nhật DOM, TUYỆT ĐỐI KHÔNG GỌI loadAuctions() ở đây
+        function updateBidUI(data) {
             const card = document.querySelector(`.auction-item[data-id="${data.auctionId}"]`);
             if (card) {
                 const priceEl = card.querySelector('.price-text');
                 const bidderEl = card.querySelector('.bidder-text');
                 if (priceEl) priceEl.innerHTML = `Giá hiện tại: <strong class="text-danger">${formatVND(data.bidAmount)}</strong>`;
-                if (bidderEl) bidderEl.innerHTML = `Người dẫn đầu: ${data.bidderName || 'Khách'}`;
+                if (bidderEl) bidderEl.innerHTML = `Người dẫn đầu: ${data.bidderName || data.bidder || 'Khách'}`;
             }
-        });
+        }
 
-        socket.on('auctionEnded', (data) => {
-            const card = document.querySelector(`.auction-item[data-id="${data.auctionId}"]`);
-            if (card) {
-                const btn = card.querySelector('button');
-                if (btn) {
-                    btn.className = 'btn btn-secondary w-100';
-                    btn.disabled = true;
-                    btn.innerHTML = 'Đã kết thúc';
+        function handleAuctionStatusEvent(data) {
+            if (data.status === 'ENDED' || data.type === 'auctionEnded') {
+                const card = document.querySelector(`.auction-item[data-id="${data.auctionId}"]`);
+                if (card) {
+                    const btn = card.querySelector('button');
+                    if (btn) {
+                        btn.className = 'btn btn-secondary w-100';
+                        btn.disabled = true;
+                        btn.innerHTML = 'Đã kết thúc';
+                    }
                 }
+            } else if (data.status === 'NEW' || data.type === 'newAuction') {
+                showNotification(`Một phiên đấu giá mới vừa bắt đầu!`, false);
+                setTimeout(loadAuctions, 2000); 
             }
-        });
-
-        socket.on('newAuction', (data) => {
-            showNotification(`Một phiên đấu giá mới vừa bắt đầu!`, false);
-            setTimeout(loadAuctions, 2000); // Trì hoãn nhẹ 2s rồi mới load để phân tải
-        });
+        }
 
         // Init page
         document.addEventListener('DOMContentLoaded', () => {
             loadCategoriesForFilter();
             loadAuctions();
             startGlobalCountdown();
+            connectWebSocket(); // Khởi tạo WebSocket lần đầu khi tải trang
+
+            // BỔ SUNG: Tự động tải lại danh sách khi tích/bỏ tích Checkbox
+            document.getElementById('showEndedAuctions')?.addEventListener('change', () => {
+                loadAuctions();
+            });
 
             window.bidModalUI = new BidModalUI(token);
             window.bidModalUI.init();
@@ -442,18 +599,26 @@
                 .then(res => res.json())
                 .then(response => {
                     // Trích xuất dữ liệu thực tế từ response.data
-                    const user = response.data || response;
+                    const user = response; // API /me trả về trực tiếp user
                     
                     localStorage.setItem('user', JSON.stringify(user));
                     updateAuthUI();
-                    showNotification(`Đăng nhập thành công! Xin chào ${user.name}`);
+                    showNotification(`Đăng nhập thành công! Xin chào ${user.fullName}`);
                     
                     // Xóa token trên thanh địa chỉ để nhìn gọn gàng hơn
                     window.history.replaceState({}, document.title, "/");
-
+                    connectWebSocket(); // Kết nối websocket sau khi đăng nhập bằng social
                     // Chuyển hướng vào trang User (hoặc trang tương ứng với Role)
                     setTimeout(() => {
-                        if (user.roles && user.roles.includes('Admin')) window.location.href = '/admin.html';
+                        let rawRoles = user.roles || user.role || user.authorities || [];
+                        if (typeof rawRoles === 'string') rawRoles = [rawRoles];
+                        const parsedRoles = rawRoles.map(r => {
+                            if (typeof r === 'string') return r.toUpperCase().replace('ROLE_', '');
+                            if (r && r.name) return r.name.toUpperCase().replace('ROLE_', '');
+                            if (r && r.authority) return r.authority.toUpperCase().replace('ROLE_', '');
+                            return '';
+                        });
+                        if (parsedRoles.includes('ADMIN')) window.location.href = '/admin.html';
                     }, 1000);
                 })
                 .catch(err => console.error('Lỗi lấy thông tin user:', err));

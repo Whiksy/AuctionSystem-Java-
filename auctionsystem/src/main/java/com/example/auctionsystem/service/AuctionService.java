@@ -14,7 +14,6 @@ import com.example.auctionsystem.logger.LoggerFactory;
 import com.example.auctionsystem.logger.LoggerFactory.AppLogger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -24,6 +23,7 @@ import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 
 /**
@@ -219,16 +219,79 @@ public class AuctionService {
     }
 
     /**
+     * Đăng lại một phiên đấu giá đã kết thúc (mặc định 7 ngày)
+     */
+    @Transactional
+    public AuctionResponse relistAuction(Integer auctionId, Integer sellerId) {
+        Auction oldAuction = auctionRepository.findById(auctionId)
+                .orElseThrow(() -> new NotFoundException("Không tìm thấy phiên đấu giá", "Auction"));
+
+        if (!oldAuction.getSeller().getId().equals(sellerId)) {
+            throw new ForbiddenException("Bạn không có quyền đăng lại phiên đấu giá này.", "Auction");
+        }
+
+        if (oldAuction.getStatus() == Auction.AuctionStatus.ACTIVE) {
+            throw new ValidationException("Không thể đăng lại phiên đấu giá đang hoạt động.", "Auction");
+        }
+
+        if (oldAuction.getProduct().getStock() <= 0) {
+            throw new ValidationException("Sản phẩm đã hết hàng, không thể đăng lại.", "Auction");
+        }
+
+        Auction newAuction = Auction.builder()
+                .product(oldAuction.getProduct())
+                .seller(oldAuction.getSeller())
+                .startingPrice(oldAuction.getStartingPrice())
+                .currentPrice(oldAuction.getStartingPrice())
+                .startDate(LocalDateTime.now().plusMinutes(5))
+                .endDate(LocalDateTime.now().plusDays(7))
+                .reservePrice(oldAuction.getReservePrice())
+                .minBidIncrement(oldAuction.getMinBidIncrement())
+                .isAutomatic(false)
+                .status(Auction.AuctionStatus.ACTIVE)
+                .build();
+
+        Auction saved = auctionRepository.save(newAuction);
+        logger.info("Đã đăng lại phiên đấu giá {} thành phiên mới {}", auctionId, saved.getId());
+        return convertToAuctionResponse(saved);
+    }
+
+    /**
      * Chuyển Auction entity thành AuctionResponse DTO
      */
     public AuctionResponse convertToAuctionResponse(Auction auction) {
         LocalDateTime now = LocalDateTime.now();
         long remainingSeconds = java.time.temporal.ChronoUnit.SECONDS.between(now, auction.getEndDate());
-        
+
+        List<String> imageUrls = new ArrayList<>();
+        if (auction.getProduct().getImages() != null) {
+            imageUrls = auction.getProduct().getImages().stream()
+                    .filter(img -> img.getImage() != null)
+                    .map(img -> {
+                        if ("url".equals(img.getImageMimeType())) {
+                            return new String(img.getImage(), java.nio.charset.StandardCharsets.UTF_8);
+                        }
+                        String imageStr = new String(img.getImage(), java.nio.charset.StandardCharsets.UTF_8);
+                        
+                        // Dọn dẹp chuỗi đề phòng dính ký tự xuống dòng, khoảng trắng hoặc ngoặc kép trong DB
+                        imageStr = imageStr.replaceAll("[\\r\\n\\t]", "").trim();
+                        if (imageStr.startsWith("\"") && imageStr.endsWith("\"")) {
+                            imageStr = imageStr.substring(1, imageStr.length() - 1);
+                        }
+                        
+                        if (imageStr.startsWith("data:image")) {
+                            return imageStr;
+                        }
+                        return "data:" + img.getImageMimeType() + ";base64," + Base64.getEncoder().encodeToString(img.getImage());
+                    })
+                    .toList();
+        }
+
         return AuctionResponse.builder()
             .id(auction.getId())
             .productId(auction.getProduct().getId())
             .productName(auction.getProduct().getName())
+            .productDescription(auction.getProduct().getDescription())
             .sellerId(auction.getSeller().getId())
             .sellerName(auction.getSeller().getFullName())
             .startingPrice(auction.getStartingPrice())
@@ -236,14 +299,17 @@ public class AuctionService {
             .highestBidderId(auction.getHighestBidder() != null ? auction.getHighestBidder().getId() : null)
             .highestBidderName(auction.getHighestBidder() != null ? auction.getHighestBidder().getFullName() : null)
             .reservePrice(auction.getReservePrice())
+            .minBidIncrement(auction.getMinBidIncrement())
             .startDate(auction.getStartDate())
             .endDate(auction.getEndDate())
             .status(auction.getStatus().toString())
             .totalBids(auction.getTotalBids())
             .winnerId(auction.getWinner() != null ? auction.getWinner().getId() : null)
+            .winnerName(auction.getWinner() != null ? auction.getWinner().getFullName() : null)
             .remainingTimeInSeconds(remainingSeconds > 0 ? remainingSeconds : 0)
             .isOngoing(auction.getStatus() == Auction.AuctionStatus.ACTIVE && remainingSeconds > 0)
             .createdAt(auction.getCreatedAt())
+            .imageUrls(imageUrls)
             .build();
     }
 }

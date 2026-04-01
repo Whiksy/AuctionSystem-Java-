@@ -190,7 +190,7 @@ class ProfileUI {
         const userStr = localStorage.getItem('user');
         if (userStr) {
             const currentUser = JSON.parse(userStr);
-            document.getElementById('editProfileName').value = currentUser.name || '';
+            document.getElementById('editProfileName').value = currentUser.fullName || '';
 
             const passInput = document.getElementById('editProfilePassword');
             const confirmInput = document.getElementById('editProfileConfirmPassword');
@@ -198,7 +198,7 @@ class ProfileUI {
             if (confirmInput) confirmInput.value = '';
 
             document.getElementById('editProfileAvatar').value = '';
-            document.getElementById('editProfilePreview').src = currentUser.avatar || 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iI2VlZSIvPjwvc3ZnPg==';
+            document.getElementById('editProfilePreview').src = currentUser.avatarUrl || 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iI2VlZSIvPjwvc3ZnPg==';
         }
     }
 
@@ -233,7 +233,7 @@ class ProfileUI {
         const fileInput = document.getElementById('editProfileAvatar');
         const submitUpdate = async (avatarBase64 = null) => {
             try {
-                const payload = { name };
+                const payload = { fullName: name };
                 if (password) payload.password = password;
                 if (avatarBase64) payload.avatar = avatarBase64;
 

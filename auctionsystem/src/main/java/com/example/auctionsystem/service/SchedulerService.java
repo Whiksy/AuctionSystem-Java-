@@ -3,6 +3,7 @@ package com.example.auctionsystem.service;
 import com.example.auctionsystem.entity.Auction;
 import com.example.auctionsystem.repository.AuctionRepository;
 import com.example.auctionsystem.repository.PasswordResetTokenRepository;
+import com.example.auctionsystem.repository.ProductRepository;
 import com.example.auctionsystem.logger.LoggerFactory;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -29,13 +30,19 @@ import java.util.List;
 public class SchedulerService {
     
     private final AuctionRepository auctionRepository;
+    private final ProductRepository productRepository;
     private final WalletService walletService;
     private final EmailService emailService;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final LoggerFactory.AppLogger logger = LoggerFactory.getLogger("SchedulerService");
-    
-    public SchedulerService(AuctionRepository auctionRepository, WalletService walletService, EmailService emailService, PasswordResetTokenRepository passwordResetTokenRepository) {
+
+    public SchedulerService(AuctionRepository auctionRepository,
+                            ProductRepository productRepository,
+                            WalletService walletService,
+                            EmailService emailService,
+                            PasswordResetTokenRepository passwordResetTokenRepository) {
         this.auctionRepository = auctionRepository;
+        this.productRepository = productRepository;
         this.walletService = walletService;
         this.emailService = emailService;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
@@ -86,15 +93,35 @@ public class SchedulerService {
     
     /**
      * Làm sạch dữ liệu cũ
-     * Chạy mỗi ngày lúc 2 giờ sáng
+     * Chạy mỗi ngày lúc 3 giờ sáng
      */
-    @Scheduled(cron = "0 0 2 * * *")
+    @Scheduled(cron = "0 0 3 * * *")
     @Transactional
     public void cleanupOldData() {
         logger.info("Bắt đầu làm sạch dữ liệu cũ");
-        
+
+        LocalDateTime now = LocalDateTime.now();
+
         // Xóa các token reset mật khẩu đã hết hạn
-        passwordResetTokenRepository.deleteByExpiryDateBefore(LocalDateTime.now());
+        passwordResetTokenRepository.deleteByExpiryDateBefore(now);
+
+        // Xóa các phiên đấu giá đã hủy quá 30 ngày
+        List<Auction> oldCancelledAuctions = auctionRepository.findByStatusAndCreatedAtBefore(
+                Auction.AuctionStatus.CANCELLED, now.minusDays(30));
+        if (!oldCancelledAuctions.isEmpty()) {
+            auctionRepository.deleteAll(oldCancelledAuctions);
+            logger.info("Đã xóa {} phiên đấu giá đã hủy quá 30 ngày", oldCancelledAuctions.size());
+        }
+
+        // Xóa các sản phẩm không hoạt động quá 30 ngày (không có phiên đấu giá active)
+        productRepository.findByIsActiveFalseAndUpdatedAtBefore(now.minusDays(30)).stream()
+                .filter(p -> p.getAuctions() == null || p.getAuctions().stream()
+                        .noneMatch(a -> a.getStatus() == Auction.AuctionStatus.ACTIVE))
+                .forEach(p -> {
+                    productRepository.delete(p);
+                    logger.info("Đã xóa sản phẩm không hoạt động {} ({})", p.getId(), p.getName());
+                });
+
         logger.info("Làm sạch dữ liệu cũ hoàn tất");
     }
 }

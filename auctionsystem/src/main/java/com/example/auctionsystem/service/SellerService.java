@@ -2,6 +2,7 @@ package com.example.auctionsystem.service;
 
 import com.example.auctionsystem.dto.response.AuctionResponse;
 import com.example.auctionsystem.dto.response.ProductResponse;
+import com.example.auctionsystem.dto.response.ProductImageResponse;
 import com.example.auctionsystem.dto.response.SoldItemResponse;
 import com.example.auctionsystem.entity.Auction;
 import com.example.auctionsystem.entity.ProductImage;
@@ -25,6 +26,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -210,7 +214,31 @@ public class SellerService {
     }
 
     private ProductResponse convertToProductResponse(Product product) {
-        // Logic chuyển đổi Product -> ProductResponse
+        // Đồng bộ logic lấy ảnh từ ProductService
+        List<ProductImageResponse> imageResponses = new ArrayList<>();
+        if (product.getImages() != null) {
+            imageResponses = product.getImages().stream()
+                    .map(image -> {
+                        String url;
+                        if ("url".equals(image.getImageMimeType())) {
+                            url = new String(image.getImage(), java.nio.charset.StandardCharsets.UTF_8);
+                        } else {
+                            String imageStr = new String(image.getImage(), java.nio.charset.StandardCharsets.UTF_8);
+                            imageStr = imageStr.replaceAll("[\\r\\n\\t]", "").trim();
+                            if (imageStr.startsWith("\"") && imageStr.endsWith("\"")) {
+                                imageStr = imageStr.substring(1, imageStr.length() - 1);
+                            }
+                            if (imageStr.startsWith("data:image")) {
+                                url = imageStr;
+                            } else {
+                                String base64Image = Base64.getEncoder().encodeToString(image.getImage());
+                                url = "data:" + image.getImageMimeType() + ";base64," + base64Image;
+                            }
+                        }
+                        return new ProductImageResponse(image.getId(), url, image.getIsPrimary());
+                    }).toList();
+        }
+
         return ProductResponse.builder()
                 .id(product.getId()).name(product.getName()).description(product.getDescription())
                 .categoryId(product.getCategory().getId()).categoryName(product.getCategory().getName())
@@ -218,11 +246,11 @@ public class SellerService {
                 .sku(product.getSku()).stock(product.getStock()).isActive(product.getIsActive())
                 .sellerId(product.getSeller().getId()).sellerName(product.getSeller().getFullName())
                 .sellerRating(product.getSeller().getRating()).createdAt(product.getCreatedAt())
+                .images(imageResponses)
                 .build();
     }
 
     private SoldItemResponse convertToSoldItemResponse(Auction auction) {
-        // Logic chuyển đổi Auction -> SoldItemResponse
         boolean isPaid = false;
         if (auction.getWinner() != null) {
             isPaid = paymentRepository.existsByAuctionIdAndUserIdAndStatus(auction.getId(), auction.getWinner().getId(), com.example.auctionsystem.entity.Payment.PaymentStatus.SUCCESS);
@@ -230,14 +258,47 @@ public class SellerService {
 
         boolean isDelivered = activityRepository.existsByActionAndTargetTypeAndTargetId("ITEM_DELIVERED", "AUCTION", auction.getId());
 
+        String imageUrl = null;
+        if (auction.getProduct().getImages() != null && !auction.getProduct().getImages().isEmpty()) {
+            ProductImage firstImage = auction.getProduct().getImages().stream()
+                    .filter(img -> img.getIsPrimary() != null && img.getIsPrimary())
+                    .findFirst()
+                    .orElse(auction.getProduct().getImages().get(0));
+            
+            if (firstImage.getImage() != null) {
+                if ("url".equals(firstImage.getImageMimeType())) {
+                    imageUrl = new String(firstImage.getImage(), java.nio.charset.StandardCharsets.UTF_8);
+                } else {
+                    String imageStr = new String(firstImage.getImage(), java.nio.charset.StandardCharsets.UTF_8);
+                    imageStr = imageStr.replaceAll("[\\r\\n\\t]", "").trim();
+                    if (imageStr.startsWith("\"") && imageStr.endsWith("\"")) {
+                        imageStr = imageStr.substring(1, imageStr.length() - 1);
+                    }
+                    
+                    if (imageStr.startsWith("data:image")) {
+                        imageUrl = imageStr;
+                    } else {
+                        String base64Image = Base64.getEncoder().encodeToString(firstImage.getImage());
+                        imageUrl = "data:" + firstImage.getImageMimeType() + ";base64," + base64Image;
+                    }
+                }
+            }
+        }
+
+        String buyerAvatarUrl = null;
+        if (auction.getWinner() != null && auction.getWinner().getAvatar() != null) {
+            String base64Avatar = Base64.getEncoder().encodeToString(auction.getWinner().getAvatar());
+            buyerAvatarUrl = "data:image/jpeg;base64," + base64Avatar;
+        }
+
         return new SoldItemResponse(
                 auction.getId(),
                 auction.getProduct().getName(),
-                auction.getProduct().getImages() != null ? auction.getProduct().getImages().stream().findFirst().map(ProductImage::getImage).orElse(null) : null,
-                auction.getCurrentPrice(),
+                imageUrl,
+                auction.getCurrentPrice(), // winning price is the final currentPrice
                 auction.getWinner() != null ? auction.getWinner().getFullName() : null,
                 auction.getWinner() != null ? auction.getWinner().getEmail() : null,
-                auction.getWinner() != null ? auction.getWinner().getAvatar() : null,
+                buyerAvatarUrl,
                 isPaid ? "SUCCESS" : "PENDING",
                 isDelivered
         );

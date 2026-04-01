@@ -3,7 +3,6 @@ package com.example.auctionsystem.service;
 import com.example.auctionsystem.dto.request.CreateProductRequest;
 import com.example.auctionsystem.dto.request.UpdateProductRequest;
 import com.example.auctionsystem.dto.response.ProductImageResponse;
-import com.example.auctionsystem.dto.response.ProductImageResponse;
 import com.example.auctionsystem.dto.response.ProductResponse;
 import com.example.auctionsystem.entity.ProductImage;
 import com.example.auctionsystem.entity.Product;
@@ -274,12 +273,20 @@ public class ProductService {
         List<ProductImage> imagesToSave = new ArrayList<>();
         for (int i = 0; i < base64Images.size(); i++) {
             String base64Image = base64Images.get(i);
-            // Giả định base64Image có dạng "data:image/jpeg;base64,..."
-            String[] parts = base64Image.split(",");
-            if (parts.length != 2) continue;
+            byte[] imageBytes;
+            String mimeType;
 
-            byte[] imageBytes = fileUploadService.convertFromBase64(parts[1]);
-            String mimeType = parts[0].substring(parts[0].indexOf(':') + 1, parts[0].indexOf(';'));
+            // Kiểm tra xem ảnh là URL mạng (từ tab Link Online) hay Base64
+            if (base64Image.startsWith("http://") || base64Image.startsWith("https://")) {
+                imageBytes = base64Image.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                mimeType = "url";
+            } else {
+                String[] parts = base64Image.split(",");
+                if (parts.length != 2) continue;
+
+                imageBytes = fileUploadService.convertFromBase64(parts[1]);
+                mimeType = parts[0].substring(parts[0].indexOf(':') + 1, parts[0].indexOf(';'));
+            }
 
             ProductImage productImage = new ProductImage();
             productImage.setProduct(product);
@@ -328,6 +335,13 @@ public class ProductService {
                     .map(this::convertImageToResponse)
                     .toList();
         }
+        
+        // Kiểm tra xem sản phẩm có đang trong phiên đấu giá ACTIVE không
+        boolean isInActiveAuction = false;
+        if (product.getAuctions() != null) {
+            isInActiveAuction = product.getAuctions().stream()
+                    .anyMatch(a -> a.getStatus() == com.example.auctionsystem.entity.Auction.AuctionStatus.ACTIVE);
+        }
 
         return ProductResponse.builder()
             .id(product.getId())
@@ -344,17 +358,36 @@ public class ProductService {
             .sellerId(product.getSeller().getId())
             .sellerName(product.getSeller().getFullName())
             .sellerRating(product.getSeller().getRating())
+            .isInActiveAuction(isInActiveAuction)
             .createdAt(product.getCreatedAt())
             .images(imageResponses)
             .build();
     }
 
     private ProductImageResponse convertImageToResponse(ProductImage image) {
-        String base64Image = Base64.getEncoder().encodeToString(image.getImage());
-        String dataUri = "data:" + image.getImageMimeType() + ";base64," + base64Image;
+        String url;
+        if ("url".equals(image.getImageMimeType())) {
+            url = new String(image.getImage(), java.nio.charset.StandardCharsets.UTF_8);
+        } else {
+            String imageStr = new String(image.getImage(), java.nio.charset.StandardCharsets.UTF_8);
+            
+            // Dọn dẹp chuỗi đề phòng dính ký tự xuống dòng, khoảng trắng hoặc ngoặc kép trong DB
+            imageStr = imageStr.replaceAll("[\\r\\n\\t]", "").trim();
+            if (imageStr.startsWith("\"") && imageStr.endsWith("\"")) {
+                imageStr = imageStr.substring(1, imageStr.length() - 1);
+            }
+            
+            // Bảo vệ chống mã hóa Base64 kép giống như Avatar
+            if (imageStr.startsWith("data:image")) {
+                url = imageStr;
+            } else {
+                String base64Image = Base64.getEncoder().encodeToString(image.getImage());
+                url = "data:" + image.getImageMimeType() + ";base64," + base64Image;
+            }
+        }
         return ProductImageResponse.builder()
                 .id(image.getId())
-                .url(dataUri)
+                .url(url)
                 .isPrimary(image.getIsPrimary())
                 .build();
     }

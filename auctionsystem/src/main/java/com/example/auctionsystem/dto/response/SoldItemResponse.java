@@ -12,11 +12,11 @@ import java.math.BigDecimal;
 public class SoldItemResponse {
     private Integer id;
     private String productName;
-    private byte[] image;
-    private BigDecimal soldPrice;
+    private String imageUrl; // URL hoặc Data URI của ảnh sản phẩm
+    private BigDecimal winningPrice;
     private String buyerName;
     private String buyerEmail;
-    private byte[] buyerAvatar;
+    private String buyerAvatarUrl; // URL hoặc Data URI của avatar người mua
     private String paymentStatus;
     private boolean isDelivered;
 }

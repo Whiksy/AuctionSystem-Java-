@@ -24,10 +24,6 @@ public class DateTimeUtils {
     
     private static final DateTimeFormatter DATETIME_FORMATTER = 
         DateTimeFormatter.ofPattern(DEFAULT_DATETIME_FORMAT);
-    private static final DateTimeFormatter DATE_FORMATTER = 
-        DateTimeFormatter.ofPattern(DEFAULT_DATE_FORMAT);
-    private static final DateTimeFormatter TIME_FORMATTER = 
-        DateTimeFormatter.ofPattern(DEFAULT_TIME_FORMAT);
     
     /**
      * Định dạng LocalDateTime thành chuỗi

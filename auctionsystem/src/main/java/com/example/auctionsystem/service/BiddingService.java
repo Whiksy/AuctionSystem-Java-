@@ -10,8 +10,6 @@ import com.example.auctionsystem.repository.ActivityRepository;
 import com.example.auctionsystem.repository.BidRepository;
 import com.example.auctionsystem.repository.AuctionRepository;
 import com.example.auctionsystem.repository.UserRepository;
-import jakarta.persistence.LockModeType;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -82,20 +80,50 @@ public class BiddingService {
             throw new ForbiddenException("Phiên đấu giá đã kết thúc", "Auction");
         }
         
-        // Kiểm tra số tiền
-        if (request.getAmount().compareTo(auction.getCurrentPrice()) <= 0) {
-            throw new ValidationException("Số tiền phải cao hơn giá hiện tại", "Bid");
-        }
-        
-        // Kiểm tra seller không thể nấu giá sản phẩm của chính mình
+        // Kiểm tra seller không thể đặt giá sản phẩm của chính mình
         if (auction.getSeller().getId().equals(bidderId)) {
-            throw new ForbiddenException("Bạn không thể nấu giá sản phẩm của chính mình", "Bid");
+            throw new ForbiddenException("Bạn không thể đặt giá sản phẩm của chính mình", "Bid");
         }
-        
-        // Kiểm tra ví có đủ tiền
+
+        // Kiểm tra không phải người đang giữ giá cao nhất
+        if (auction.getHighestBidder() != null && auction.getHighestBidder().getId().equals(bidderId)) {
+            throw new ValidationException("Bạn đang là người giữ giá cao nhất.", "Bid");
+        }
+
+        // Kiểm tra số tiền hợp lệ theo logic đấu giá:
+        // - Nếu chưa ai đặt: có thể đặt đúng bằng giá khởi điểm (>= startingPrice)
+        // - Nếu đã có người đặt: phải lớn hơn currentPrice + minBidIncrement
+        BigDecimal amount = request.getAmount();
+        if (auction.getHighestBidder() == null) {
+            // Lượt đặt giá đầu tiên: phải >= giá khởi điểm
+            if (amount.compareTo(auction.getStartingPrice()) < 0) {
+                throw new ValidationException(
+                    "Giá đặt phải ít nhất bằng giá khởi điểm " + auction.getStartingPrice().toPlainString() + " ₫", "Bid");
+            }
+        } else {
+            // Lượt tiếp theo: phải > currentPrice + minBidIncrement
+            BigDecimal minIncrement = (auction.getMinBidIncrement() != null && auction.getMinBidIncrement().compareTo(BigDecimal.ZERO) > 0)
+                    ? auction.getMinBidIncrement()
+                    : auction.getCurrentPrice().multiply(new BigDecimal("0.05"));
+            BigDecimal minimumBid = auction.getCurrentPrice().add(minIncrement);
+            if (amount.compareTo(minimumBid) < 0) {
+                throw new ValidationException(
+                    "Giá đặt hợp lệ phải từ " + minimumBid.toPlainString() + " ₫ trở lên.", "Bid");
+            }
+        }
+
+        // Kiểm tra Reserve Price / Buy-It-Now: nếu bid >= reserve_price thì kết thúc ngay
+        boolean isBuyItNow = false;
+        if (auction.getReservePrice() != null
+                && auction.getReservePrice().compareTo(BigDecimal.ZERO) > 0
+                && amount.compareTo(auction.getReservePrice()) >= 0) {
+            isBuyItNow = true;
+            amount = auction.getReservePrice(); // Giới hạn số tiền đúng bằng giá mua đứt
+        }
+
         User bidder = userRepository.findById(bidderId)
             .orElseThrow(() -> new NotFoundException("Không tìm thấy người dùng", "User"));
-        
+
         // Nếu đây là một proxy bid, vô hiệu hóa các proxy bid cũ của cùng người dùng cho phiên này
         if (request.getIsAutomatic() != null && request.getIsAutomatic()) {
             List<Bid> oldProxyBids = bidRepository.findByAuctionIdAndBidderIdAndIsAutomaticTrue(auction.getId(), bidderId);
@@ -110,17 +138,24 @@ public class BiddingService {
         Bid bid = Bid.builder()
             .auction(auction)
             .bidder(bidder)
-            .amount(request.getAmount())
+            .amount(amount)
             .isAutomatic(request.getIsAutomatic() != null ? request.getIsAutomatic() : false)
             .ipAddress(ipAddress)
             .build();
-        
+
         Bid savedBid = bidRepository.save(bid);
-        
+
         // Cập nhật thông tin auction
-        auction.setCurrentPrice(request.getAmount());
+        auction.setCurrentPrice(amount);
         auction.setHighestBidder(bidder);
         auction.setTotalBids(auction.getTotalBids() + 1);
+
+        // Nếu Buy-It-Now: kết thúc đấu giá ngay lập tức
+        if (isBuyItNow) {
+            auction.setEndDate(LocalDateTime.now());
+            logger.info("Buy-It-Now: Kết thúc đấu giá {} ngay lập tức với giá {}", auction.getId(), amount);
+        }
+
         auctionRepository.save(auction);
 
         // Ghi lại hoạt động
@@ -218,25 +253,37 @@ public class BiddingService {
      */
     @Transactional(readOnly = true)
     public Page<BidResponse> getBidsByBidder(Integer bidderId, int page, int limit) {
-        Pageable pageable = PageRequest.of(page, limit);
-        // Sửa tên phương thức repo để có sắp xếp
-        Page<Bid> bidPage = bidRepository.findByBidderIdOrderByBidTimeDesc(bidderId, pageable);
-        return bidPage.map(this::convertToBidResponse);
+        logger.info("Đang lấy danh sách bid cho user: " + bidderId);
+        try {
+            Pageable pageable = PageRequest.of(page, limit);
+            Page<Bid> bidPage = bidRepository.findByBidderIdOrderByBidTimeDesc(bidderId, pageable);
+            logger.info("Tìm thấy " + bidPage.getTotalElements() + " lượt bid cho user " + bidderId);
+            return bidPage.map(this::convertToBidResponse);
+        } catch (Exception e) {
+            logger.error("Lỗi nghiêm trọng khi lấy lịch sử bid cho user " + bidderId, e);
+            throw e;
+        }
     }
     
     /**
      * Chuyển Bid entity thành BidResponse DTO
      */
     private BidResponse convertToBidResponse(Bid bid) {
-        return BidResponse.builder()
-            .id(bid.getId())
-            .auctionId(bid.getAuction().getId())
-            .bidderId(bid.getBidder().getId())
-            .bidderName(bid.getBidder().getFullName())
-            .amount(bid.getAmount())
-            .isAutomatic(bid.getIsAutomatic())
-            .bidTime(bid.getBidTime())
-            .ipAddress(bid.getIpAddress())
-            .build();
+        try {
+            return BidResponse.builder()
+                .id(bid.getId())
+                .auctionId(bid.getAuction() != null ? bid.getAuction().getId() : null)
+                .productName((bid.getAuction() != null && bid.getAuction().getProduct() != null) ? bid.getAuction().getProduct().getName() : "Sản phẩm không xác định")
+                .bidderId(bid.getBidder() != null ? bid.getBidder().getId() : null)
+                .bidderName(bid.getBidder() != null ? bid.getBidder().getFullName() : "Người dùng ẩn")
+                .amount(bid.getAmount())
+                .isAutomatic(bid.getIsAutomatic())
+                .bidTime(bid.getBidTime())
+                .ipAddress(bid.getIpAddress())
+                .build();
+        } catch (Exception e) {
+            logger.error("Lỗi khi convert bid id " + bid.getId(), e);
+            throw e;
+        }
     }
 }

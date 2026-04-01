@@ -3,7 +3,6 @@ package com.example.auctionsystem.service;
 import com.example.auctionsystem.dto.request.UpdateProfileRequest;
 import com.example.auctionsystem.dto.response.AuctionResponse;
 import com.example.auctionsystem.dto.response.UserResponse;
-import com.example.auctionsystem.entity.Activity;
 import com.example.auctionsystem.entity.Auction;
 import com.example.auctionsystem.entity.User;
 import com.example.auctionsystem.exception.ConflictException;
@@ -21,7 +20,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -68,7 +67,16 @@ public class UserService {
     public UserResponse getUserProfile(Integer userId) {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new NotFoundException("Không tìm thấy người dùng", "User"));
-        return userMapper.toUserResponse(user);
+            
+        UserResponse response = userMapper.toUserResponse(user);
+        if (response.getRoles() == null || response.getRoles().isEmpty()) {
+            if (user.getRoles() != null) {
+                response.setRoles(user.getRoles().stream()
+                        .map(com.example.auctionsystem.entity.Role::getName)
+                        .collect(Collectors.toSet()));
+            }
+        }
+        return response;
     }
     
     /**
@@ -99,7 +107,16 @@ public class UserService {
     public UserResponse getUserWithWallet(Integer userId) {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new NotFoundException("Không tìm thấy người dùng", "User"));
-        return userMapper.toUserResponse(user);
+            
+        UserResponse response = userMapper.toUserResponse(user);
+        if (response.getRoles() == null || response.getRoles().isEmpty()) {
+            if (user.getRoles() != null) {
+                response.setRoles(user.getRoles().stream()
+                        .map(com.example.auctionsystem.entity.Role::getName)
+                        .collect(Collectors.toSet()));
+            }
+        }
+        return response;
     }
     
     /**
@@ -142,8 +159,10 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public Page<AuctionResponse> getParticipatingAuctions(Integer userId, int page, int limit) {
+        logger.info("Đang lấy danh sách đấu giá ĐANG THAM GIA (ACTIVE) cho user {}", userId);
         Pageable pageable = PageRequest.of(page, limit);
-        Page<Auction> auctions = auctionRepository.findDistinctByBidsBidderIdAndStatus(userId, Auction.AuctionStatus.ACTIVE, pageable);
+        Page<Auction> auctions = auctionRepository.findAuctionsUserIsBiddingOn(userId, Auction.AuctionStatus.ACTIVE, pageable);
+        logger.info("Tìm thấy {} phiên đấu giá ĐANG THAM GIA cho user {}", auctions.getTotalElements(), userId);
         return auctions.map(auctionService::convertToAuctionResponse);
     }
 
@@ -152,12 +171,10 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public Page<AuctionResponse> getWonAuctions(Integer userId, int page, int limit) {
+        logger.info("Đang lấy danh sách đấu giá ĐÃ THẮNG cho user {}", userId);
         Pageable pageable = PageRequest.of(page, limit);
-        Page<Auction> auctions = auctionRepository.findByWinnerIdOrderByEndDateDesc(userId, pageable);
+        Page<Auction> auctions = auctionRepository.findWonAuctionsByUserId(userId, pageable);
+        logger.info("Tìm thấy {} phiên đấu giá ĐÃ THẮNG cho user {}", auctions.getTotalElements(), userId);
         return auctions.map(auctionService::convertToAuctionResponse);
     }
-    
-    /**
-     * Chuyển User entity thành UserResponse DTO
-     */
 }

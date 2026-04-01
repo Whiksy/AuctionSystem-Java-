@@ -7,11 +7,6 @@ import com.example.auctionsystem.exception.ApiException;
 import com.example.auctionsystem.utils.CryptoUtils;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
@@ -24,7 +19,6 @@ import java.util.Map;
 @Service
 public class MomoService {
 
-    private static final Logger logger = LoggerFactory.getLogger(MomoService.class);
     private final MomoConfig momoConfig;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;

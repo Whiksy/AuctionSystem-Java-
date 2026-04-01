@@ -8,13 +8,15 @@ import com.example.auctionsystem.logger.LoggerFactory;
 import com.example.auctionsystem.logger.LoggerFactory.AppLogger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * API Điều Khiển Đấu Giá (Bid Controller)
@@ -34,11 +36,13 @@ public class BidController {
     
     private final BiddingService biddingService;
     private final SecurityUtils securityUtils;
+    private final SimpMessagingTemplate messagingTemplate;
     private final AppLogger logger = LoggerFactory.getLogger("BidController");
     
-    public BidController(BiddingService biddingService, SecurityUtils securityUtils) {
+    public BidController(BiddingService biddingService, SecurityUtils securityUtils, SimpMessagingTemplate messagingTemplate) {
         this.biddingService = biddingService;
         this.securityUtils = securityUtils;
+        this.messagingTemplate = messagingTemplate;
     }
     
     /**
@@ -54,6 +58,15 @@ public class BidController {
         
         logger.info("Tạo lượt nấu giá", bidderId);
         BidResponse bid = biddingService.placeBid(request, bidderId, ipAddress);
+        
+        // Gửi thông báo WebSocket tới tất cả client đang xem
+        Map<String, Object> wsPayload = new HashMap<>();
+        wsPayload.put("auctionId", bid.getAuctionId());
+        wsPayload.put("bidAmount", bid.getAmount());
+        wsPayload.put("bidderName", bid.getBidderName());
+        wsPayload.put("bidderId", bid.getBidderId());
+        messagingTemplate.convertAndSend("/topic/bids", wsPayload);
+
         return ResponseEntity.status(HttpStatus.CREATED).body(bid);
     }
     

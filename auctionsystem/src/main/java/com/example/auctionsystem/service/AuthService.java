@@ -5,11 +5,13 @@ import com.example.auctionsystem.dto.request.RegisterRequest;
 import com.example.auctionsystem.dto.response.LoginResponse;
 import com.example.auctionsystem.dto.response.UserResponse;
 import com.example.auctionsystem.entity.User;
+import com.example.auctionsystem.entity.Wallet;
 import com.example.auctionsystem.entity.RoleName;
 import com.example.auctionsystem.entity.Role;
 import com.example.auctionsystem.exception.*;
 import com.example.auctionsystem.mapper.UserMapper;
 import com.example.auctionsystem.repository.UserRepository;
+import com.example.auctionsystem.repository.WalletRepository;
 import com.example.auctionsystem.repository.ActivityRepository;
 import com.example.auctionsystem.repository.PasswordResetTokenRepository;
 import com.example.auctionsystem.repository.RoleRepository;
@@ -26,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Dịch Vụ Xác Thực (Authentication Service)
@@ -45,6 +48,7 @@ public class AuthService {
     
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
+    private final WalletRepository walletRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
@@ -59,6 +63,7 @@ public class AuthService {
     public AuthService(
             UserRepository userRepository,
             RoleRepository roleRepository,
+            WalletRepository walletRepository,
             PasswordEncoder passwordEncoder,
             JwtTokenProvider jwtTokenProvider,
             PasswordResetTokenRepository passwordResetTokenRepository,
@@ -68,6 +73,7 @@ public class AuthService {
     ) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
+        this.walletRepository = walletRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
@@ -87,7 +93,15 @@ public class AuthService {
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new ConflictException("Email đã được đăng ký", "User");
         }
-        
+
+        // Xác định vai trò đăng ký, mặc định là USER nếu không được cung cấp hoặc không hợp lệ
+        String requestedRoleName = (request.getRole() != null && !request.getRole().isEmpty())
+                ? request.getRole().toUpperCase()
+                : RoleName.USER.name();
+
+        Role userRole = roleRepository.findByName(requestedRoleName)
+                .orElseThrow(() -> new NotFoundException("Vai trò '" + requestedRoleName + "' không tồn tại.", "Role"));
+
         // Tạo user mới
         User user = User.builder()
             .email(request.getEmail())
@@ -96,18 +110,27 @@ public class AuthService {
             .isActive(true)
             .isVerified(false)
             .build();
-        
+
+        // Gán vai trò trước khi lưu
+        user.getRoles().add(userRole);
+
         User savedUser = userRepository.save(user);
         
-        // Gán role USER mặc định
-        Optional<Role> userRole = roleRepository.findByName(RoleName.USER.name());
-        if (userRole.isPresent()) {
-            savedUser.getRoles().add(userRole.get());
-            userRepository.save(savedUser);
-        }
-        
+        // TẠO VÍ MỚI CHO NGƯỜI DÙNG
+        Wallet wallet = Wallet.builder().user(savedUser).build();
+        walletRepository.save(wallet);
+
         logger.info("Đăng ký thành công", savedUser.getId());
-        return userMapper.toUserResponse(savedUser);
+        
+        UserResponse response = userMapper.toUserResponse(savedUser);
+        if (response.getRoles() == null || response.getRoles().isEmpty()) {
+            if (savedUser.getRoles() != null) {
+                response.setRoles(savedUser.getRoles().stream()
+                        .map(Role::getName)
+                        .collect(Collectors.toSet()));
+            }
+        }
+        return response;
     }
     
     /**
@@ -136,10 +159,20 @@ public class AuthService {
         
         logger.info("Đăng nhập thành công", user.getId());
         
+        UserResponse userResponse = userMapper.toUserResponse(user);
+        // Bổ sung map thủ công role sang chuỗi do Mapper không tự động convert
+        if (userResponse.getRoles() == null || userResponse.getRoles().isEmpty()) {
+            if (user.getRoles() != null) {
+                userResponse.setRoles(user.getRoles().stream()
+                        .map(Role::getName)
+                        .collect(Collectors.toSet()));
+            }
+        }
+        
         return LoginResponse.builder()
             .token(token)
             .tokenType("Bearer")
-            .user(userMapper.toUserResponse(user))
+            .user(userResponse)
             .expiresAt(LocalDateTime.now().plus(24, ChronoUnit.HOURS))
             .build();
     }
@@ -186,7 +219,7 @@ public class AuthService {
                     new com.example.auctionsystem.entity.PasswordResetToken(token, user, LocalDateTime.now().plusHours(1));
             passwordResetTokenRepository.save(resetToken);
 
-            String resetLink = frontendUrl + "/reset-password.html?token=" + token;
+            String resetLink = frontendUrl + "?resetToken=" + token;
             emailService.sendPasswordResetEmail(user.getEmail(), user.getFullName(), resetLink);
             logger.info("Đã gửi email đặt lại mật khẩu cho {}", email);
         });

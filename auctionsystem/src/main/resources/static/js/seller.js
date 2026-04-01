@@ -21,10 +21,56 @@ function debounce(func, delay = 300) {
             }
         };
 
-        const socket = io();
         let token = localStorage.getItem('token');
         let currentSeller = null;
         let currentViewingAuctionId = null;
+        let stompClient = null;
+
+        // Khởi tạo STOMP WebSocket (Thay thế cho Socket.IO)
+        function connectWebSocket() {
+            try {
+            if (stompClient) {
+                stompClient.deactivate();
+            }
+            
+            const currentToken = localStorage.getItem('token');
+            const currentUserId = currentSeller ? currentSeller.id : null;
+
+            if (typeof window.StompJs === 'undefined' || typeof window.SockJS === 'undefined') {
+                devLog('WebSocket', 'Thư viện StompJs hoặc SockJS chưa được tải.', true);
+                return;
+            }
+
+            stompClient = new window.StompJs.Client({
+                webSocketFactory: () => new window.SockJS('/ws/auction'), // Khớp với WebSocketConfig.java
+                connectHeaders: {
+                    Authorization: currentToken ? `Bearer ${currentToken}` : ''
+                },
+                onConnect: (frame) => {
+                    devLog('WebSocket', 'STOMP Connected');
+                    
+                    // Lắng nghe cập nhật giá chung
+                    stompClient.subscribe('/topic/bids', (message) => {
+                        const data = JSON.parse(message.body);
+                        handleBidUpdate(data);
+                    });
+
+                    // Lắng nghe thông báo riêng cho seller (VD: rút tiền thành công)
+                    if (currentUserId) {
+                        stompClient.subscribe(`/user/queue/wallet-updates-${currentUserId}`, (message) => {
+                            const data = JSON.parse(message.body);
+                            showNotification(data.message, data.isError);
+                            loadWalletBalance(); // Cập nhật lại số dư
+                        });
+                    }
+                },
+                onStompError: (frame) => devLog('WebSocket', 'Broker error: ' + frame.headers['message'], true)
+            });
+            stompClient.activate();
+            } catch (error) {
+                devLog('WebSocket', 'Lỗi khởi tạo (không ảnh hưởng luồng chính): ' + error.message, true);
+            }
+        }
         
         // Biến lưu trữ cho Phân trang (Server-side)
         let currentProductPage = 1;
@@ -45,10 +91,19 @@ function debounce(func, delay = 300) {
                 });
                 if (response.ok) {
                     const json = await response.json();
-                    const userData = json.data || json;
+            const userData = json.data || json; // API /me trả về thẳng user
                     devLog('Auth', userData);
-                    const roles = userData.roles || [];
-                    if (!roles.includes('Seller')) {
+            
+            let rawRoles = userData.roles || userData.role || userData.authorities || [];
+            if (typeof rawRoles === 'string') rawRoles = [rawRoles];
+            const roles = rawRoles.map(r => {
+                if (typeof r === 'string') return r.toUpperCase().replace('ROLE_', '');
+                if (r && r.name) return r.name.toUpperCase().replace('ROLE_', '');
+                if (r && r.authority) return r.authority.toUpperCase().replace('ROLE_', '');
+                return '';
+            });
+            
+                    if (!roles.includes('SELLER')) {
                         devLog('Auth', 'Access denied: User is not a Seller', true);
                         showNotification('Bạn không có quyền truy cập trang này', true);
                         setTimeout(() => window.location.href = '/', 2000);
@@ -94,28 +149,31 @@ function debounce(func, delay = 300) {
         }
 
         function updateSellerUI() {
-            document.getElementById('sellerName').textContent = currentSeller.name || 'Người bán';
+            document.getElementById('sellerName').textContent = currentSeller.fullName || 'Người bán';
             
             // Update Navbar Info
-            document.getElementById('navName').textContent = currentSeller.name || 'Seller';
-            if (currentSeller.avatar) {
-                document.getElementById('navAvatar').src = currentSeller.avatar;
+            document.getElementById('navName').textContent = currentSeller.fullName || 'Seller';
+            if (currentSeller.avatarUrl || currentSeller.avatar) {
+                const navAvatar = document.getElementById('navAvatar');
+                if (navAvatar) {
+                    navAvatar.src = currentSeller.avatarUrl || currentSeller.avatar;
+                    navAvatar.onerror = function() { this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCI+PHJlY3Qgd2lkdGg9IjMwIiBoZWlnaHQ9IjMwIiBmaWxsPSIjY2NjIi8+PC9zdmc+'; };
+                }
             }
 
             // Load Wallet & Join Socket
             loadWalletBalance();
-            socket.emit('joinUser', currentSeller.id);
+            connectWebSocket();
         }
 
         // --- WALLET LOGIC ---
         async function loadWalletBalance() {
             try {
-                const response = await fetch(`/api/user/balance?t=${Date.now()}`, {
+                const response = await fetch(`/api/users/balance?t=${Date.now()}`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
                 if (response.ok) {
-                    const json = await response.json();
-                    const data = json.data || json;
+                    const data = await response.json();
                     document.getElementById('walletBalance').textContent = formatVND(data.balance || 0);
                     
                     // Cập nhật thống kê thu chi
@@ -125,6 +183,9 @@ function debounce(func, delay = 300) {
                     if (incomeEl) incomeEl.textContent = formatVND(data.totalIncome || 0);
                     if (expenseEl) expenseEl.textContent = formatVND(data.totalExpense || 0);
                     if (revenueEl) revenueEl.textContent = formatVND(data.totalSales || 0);
+                } else {
+                    const errorData = await response.json();
+                    throw errorData;
                 }
             } catch (e) { devLog('Wallet', e, true); }
         }
@@ -158,7 +219,7 @@ function debounce(func, delay = 300) {
       devLog('API', 'Loading product list...');
       currentProductPage = page;
       try {
-          const response = await fetch(`/api/seller/products?page=${page}&limit=6&q=${encodeURIComponent(searchTerm)}&t=${Date.now()}`, { 
+          const response = await fetch(`/api/seller/products?page=${page-1}&limit=6&q=${encodeURIComponent(searchTerm)}&t=${Date.now()}`, { 
               headers: { 'Authorization': `Bearer ${token}` }
           });
 
@@ -170,13 +231,11 @@ function debounce(func, delay = 300) {
 
           const json = await response.json();
           
-          // Lấy mảng sản phẩm từ thuộc tính 'data' của response JSON
-          // Sửa lỗi: Frontend đang gọi đến /api/products/seller/:id, không có trong các file đã cung cấp.
-          // Ta sẽ sửa lại để gọi /api/seller/products và lấy dữ liệu từ json.data
-          const productData = json.data || [];
-          const pagination = json.pagination || { totalPages: 1, total: 0 };
+          // Hỗ trợ cả Page object (có .content) và List thuần (mảng trực tiếp)
+          const productData = json.content || (Array.isArray(json) ? json : []);
+          const pagination = { totalPages: json.totalPages || 1, total: json.totalElements || productData.length };
           devLog('API/loadProducts', `Fetched ${productData.length} items`);
-          devLog('API/loadProducts', 'Raw product data received:', productData);
+          devLog('API/loadProducts', productData); // Bỏ truyền argument thứ 3 để tránh bị nhầm thành lỗi (isError)
 
           const container = document.getElementById('productList');
           const select = document.getElementById('auctionProduct');
@@ -191,9 +250,9 @@ function debounce(func, delay = 300) {
           productData.forEach(product => {
               const col = document.createElement('div');
               col.className = 'col-md-4 mb-4 fade-in';
-              const productName = product.Name || 'Sản phẩm';
-              const imgSrc = product.Thumbnail || 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMjAwIiB2aWV3Qm94PSIwIDAgMzAwIDIwMCI+PHJlY3QgZmlsbD0iI2VlZSIgd2lkdGg9IjMwMCIgaGVpZ2h0PSIyMDAiLz48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZHk9Ii4zZW0iIGZpbGw9IiM1NTUiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJhcmlhbCIgZm9udC1zaXplPSIyNCI+Tm8gSW1hZ2U8L3RleHQ+PC9zdmc+';
-              const isOutOfStock = product.Stock <= 0;
+              const productName = product.name || 'Sản phẩm';
+              const imgSrc = (product.images && product.images.length > 0) ? product.images[0].url : 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMjAwIiB2aWV3Qm94PSIwIDAgMzAwIDIwMCI+PHJlY3QgZmlsbD0iI2VlZSIgd2lkdGg9IjMwMCIgaGVpZ2h0PSIyMDAiLz48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZHk9Ii4zZW0iIGZpbGw9IiM1NTUiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJhcmlhbCIgZm9udC1zaXplPSIyNCI+Tm8gSW1hZ2U8L3RleHQ+PC9zdmc+';
+              const isOutOfStock = product.stock <= 0;
 
               col.innerHTML = `
                   <div class="card product-card h-100 ${isOutOfStock ? 'out-of-stock' : ''}">
@@ -219,24 +278,24 @@ function debounce(func, delay = 300) {
               `;
               
               // Gán dữ liệu an toàn chống XSS
-              col.querySelector('.product-img-wrapper').onclick = () => viewProductDetails(product.Id);
+              col.querySelector('.product-img-wrapper').onclick = () => viewProductDetails(product.id);
               const imgEl = col.querySelector('.product-img');
               imgEl.src = imgSrc;
               imgEl.onerror = function() { this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMjAwIiB2aWV3Qm94PSIwIDAgMzAwIDIwMCI+PHJlY3QgZmlsbD0iI2VlZSIgd2lkdGg9IjMwMCIgaGVpZ2h0PSIyMDAiLz48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZHk9Ii4zZW0iIGZpbGw9IiM1NTUiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJhcmlhbCIgZm9udC1zaXplPSIyNCI+Tm8gSW1hZ2U8L3RleHQ+PC9zdmc+'; };
-              col.querySelector('.product-img-count').innerHTML = `<i class="fas fa-images"></i> ${product.ImageCount || 0}`;
+              col.querySelector('.product-img-count').innerHTML = `<i class="fas fa-images"></i> ${product.images ? product.images.length : 0}`;
               
               const titleEl = col.querySelector('.product-title');
-              titleEl.textContent = product.Name || 'Sản phẩm';
-              titleEl.onclick = () => viewProductDetails(product.Id);
+              titleEl.textContent = product.name || 'Sản phẩm';
+              titleEl.onclick = () => viewProductDetails(product.id);
               
-              col.querySelector('.product-desc').textContent = product.Description || 'Không có mô tả';
-              col.querySelector('.product-category').textContent = product.CategoryName || 'Khác';
-              col.querySelector('.product-price').textContent = formatVND(product.Price);
-              col.querySelector('.product-stock').textContent = product.Stock;
+              col.querySelector('.product-desc').textContent = product.description || 'Không có mô tả';
+              col.querySelector('.product-category').textContent = product.categoryName || 'Khác';
+              col.querySelector('.product-price').textContent = formatVND(product.priceStarting);
+              col.querySelector('.product-stock').textContent = product.stock;
               col.querySelector('.action-buttons').innerHTML = `
-                  <button class="btn btn-outline-info btn-sm flex-grow-1" onclick="viewProductDetails(${product.Id})" ${isOutOfStock ? 'disabled' : ''}><i class="fas fa-eye"></i> Chi tiết</button>
-                  <button class="btn btn-outline-primary btn-sm flex-grow-1" onclick="editProduct(${product.Id})" ${isOutOfStock ? 'disabled' : ''}><i class="fas fa-edit"></i> Sửa</button>
-                  <button class="btn btn-outline-danger btn-sm flex-grow-1" onclick="deleteProduct(${product.Id})" ${product.IsInActiveAuction ? 'disabled' : ''}><i class="fas fa-trash"></i> Xóa</button>
+                  <button class="btn btn-outline-info btn-sm flex-grow-1" onclick="viewProductDetails(${product.id})" ${isOutOfStock ? 'disabled' : ''}><i class="fas fa-eye"></i> Chi tiết</button>
+                  <button class="btn btn-outline-primary btn-sm flex-grow-1" onclick="editProduct(${product.id})" ${isOutOfStock ? 'disabled' : ''}><i class="fas fa-edit"></i> Sửa</button>
+                  <button class="btn btn-outline-danger btn-sm flex-grow-1" onclick="deleteProduct(${product.id})" ${product.isInActiveAuction ? 'disabled' : ''}><i class="fas fa-trash"></i> Xóa</button>
               `;
               container.appendChild(col);
           });
@@ -254,16 +313,20 @@ function debounce(func, delay = 300) {
   async function loadProductsForDropdown() {
       try {
           // Lấy limit lớn để cover hết kho của seller cho mục đích dropdown
-          const res = await fetch(`/api/seller/products?limit=1000`, { headers: { 'Authorization': `Bearer ${token}` }});
+          const res = await fetch(`/api/products/seller/for-auction`, { headers: { 'Authorization': `Bearer ${token}` }});
+          if (!res.ok) {
+              throw await res.json();
+          }
           const json = await res.json();
           const select = document.getElementById('auctionProduct');
           if(select) {
               select.innerHTML = '<option value="">Chọn sản phẩm...</option>';
-              (json.data || []).forEach(product => {
-                  if (product.Stock > 0 && !product.IsInActiveAuction) {
+              const products = json.content || (Array.isArray(json) ? json : []);
+              products.forEach(product => {
+                  if (product.stock > 0 && !product.isInActiveAuction) {
                       const option = document.createElement('option');
-                      option.value = product.Id;
-                      option.textContent = `${product.Name} (Tồn kho: ${product.Stock})`;
+                      option.value = product.id;
+                      option.textContent = `${product.name} (Tồn kho: ${product.stock})`;
                       select.appendChild(option);
                   }
               });
@@ -275,7 +338,7 @@ function debounce(func, delay = 300) {
       devLog('API', 'Loading auctions...');
       currentAuctionPage = page;
       try {
-          const response = await fetch(`/api/seller/auctions?page=${page}&limit=10&q=${encodeURIComponent(searchTerm)}&t=${Date.now()}`, {
+          const response = await fetch(`/api/seller/auctions?page=${page-1}&limit=10&q=${encodeURIComponent(searchTerm)}&t=${Date.now()}`, {
               headers: { 'Authorization': `Bearer ${token}` }
           });
 
@@ -292,8 +355,8 @@ function debounce(func, delay = 300) {
           }
 
           const json = await response.json();
-          const auctionData = json.data || [];
-          const pagination = json.pagination || { totalPages: 1, total: 0 };
+          const auctionData = json.content || (Array.isArray(json) ? json : []);
+          const pagination = { totalPages: json.totalPages || 1, total: json.totalElements || auctionData.length };
           devLog('API/loadAuctions', `Fetched ${auctionData.length} auctions`);
 
           const tbody = document.getElementById('auctionTableBody');
@@ -305,11 +368,10 @@ function debounce(func, delay = 300) {
               const isProcessing = status === 'processing';
               
               // Tương thích với cả chuẩn DB snake_case và DTO camelCase
-              const startingPrice = auction.startingPrice ?? auction.starting_price;
-              const currentBid = auction.currentBid ?? auction.current_price;
-              const endTime = auction.endTime ?? auction.end_date;
-              const image = auction.image ?? auction.productImage ?? auction.Thumbnail;
-              const bidCount = auction.bidCount ?? auction.total_bids ?? 0;
+              const startingPrice = auction.startingPrice;
+              const currentBid = auction.currentPrice;
+              const endTime = auction.endDate;
+              const bidCount = auction.totalBids ?? 0;
               const hasBids = (currentBid > startingPrice) || (bidCount > 0); 
 
               let statusBadge = '';
@@ -334,7 +396,7 @@ function debounce(func, delay = 300) {
               
               // Gán an toàn
               const imgEl = row.querySelector('.auction-img');
-              imgEl.src = image || '';
+              imgEl.src = (auction.imageUrls && auction.imageUrls.length > 0) ? auction.imageUrls[0] : 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MCIgaGVpZ2h0PSI1MCI+PHJlY3Qgd2lkdGg9IjUwIiBoZWlnaHQ9IjUwIiBmaWxsPSIjY2NjIi8+PC9zdmc+';
               imgEl.onerror = function() { this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MCIgaGVpZ2h0PSI1MCI+PHJlY3Qgd2lkdGg9IjUwIiBoZWlnaHQ9IjUwIiBmaWxsPSIjY2NjIi8+PC9zdmc+'; };
               
               row.querySelector('.auction-name').title = auction.productName || 'N/A';
@@ -372,15 +434,20 @@ function debounce(func, delay = 300) {
   async function loadSoldItems(page = 1, searchTerm = '') {
       currentSoldPage = page;
       try {
-          const response = await fetch(`/api/seller/sold-items?page=${page}&limit=10&q=${encodeURIComponent(searchTerm)}&t=${Date.now()}`, {
+          const response = await fetch(`/api/seller/sold-items?page=${page-1}&limit=10&q=${encodeURIComponent(searchTerm)}&t=${Date.now()}`, {
               headers: { 'Authorization': `Bearer ${token}` }
           });
           if (response.ok) {
               const json = await response.json();
-              const items = json.data || json;
-              const pagination = json.pagination || { totalPages: 1 };
+              const items = json.content || (Array.isArray(json) ? json : []);
+              const pagination = { totalPages: json.totalPages || 1 };
               const tbody = document.getElementById('soldItemsTableBody');
               tbody.innerHTML = '';
+              
+              if (items.length === 0) {
+                  tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">Chưa có sản phẩm nào được bán.</td></tr>';
+              }
+              
               items.forEach(item => {
                   const buyerName = item.buyerName || `<span class="text-muted fst-italic">Chưa có người thắng</span>`;
                   const buyerEmail = item.buyerEmail || '';
@@ -415,13 +482,13 @@ function debounce(func, delay = 300) {
                         </td>
                   `;
                   
-                  row.querySelector('.sold-img').src = item.image || '';
+                  row.querySelector('.sold-img').src = item.imageUrl || 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjY2NjIi8+PC9zdmc+';
                   row.querySelector('.sold-name').textContent = item.productName || 'Sản phẩm không tên';
-                  row.querySelector('.sold-price').textContent = formatVND(item.soldPrice);
+                  row.querySelector('.sold-price').textContent = formatVND(item.winningPrice || 0);
                   
                   row.querySelector('.buyer-info').title = buyerEmail;
                   const bImg = row.querySelector('.buyer-avatar');
-                  bImg.src = item.buyerAvatar || '';
+                  bImg.src = item.buyerAvatarUrl || 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCI+PHJlY3Qgd2lkdGg9IjMwIiBoZWlnaHQ9IjMwIiBmaWxsPSIjY2NjIi8+PC9zdmc+';
                   bImg.onerror = function() { this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCI+PHJlY3Qgd2lkdGg9IjMwIiBoZWlnaHQ9IjMwIiBmaWxsPSIjY2NjIi8+PC9zdmc+'; };
                   
                   if (item.buyerName) row.querySelector('.buyer-name').textContent = item.buyerName;
@@ -445,23 +512,23 @@ function debounce(func, delay = 300) {
   // BỔ SUNG: Tải Thống kê tổng quan cho Seller (Chuẩn Doanh nghiệp)
   async function loadSellerStats() {
       try {
-          const res = await fetch('/api/seller/stats', { headers: { 'Authorization': `Bearer ${token}` } });
-          if (res.ok) {
+          const res = await fetch('/api/seller/stats', { headers: { 'Authorization': `Bearer ${token}` } }); 
+          if (res.ok) { // API này chưa được implement trong các file đã cho
               const json = await res.json();
               if (json.success) {
                   document.getElementById('totalProducts').textContent = json.data.totalProducts || 0;
-                  document.getElementById('activeAuctions').textContent = json.data.activeAuctions || 0;
+                  document.getElementById('activeAuctions').textContent = json.data.activeAuctions || 0; // Sửa lỗi
                   document.getElementById('completedAuctions').textContent = json.data.completedAuctions || 0;
               }
           }
-      } catch(e) {}
+      } catch(e) { handleApiError(e, 'loadSellerStats'); }
   }
 
   // BỔ SUNG: Các hàm xử lý hành động đấu giá
   async function endAuction(id) {
       if(!confirm('Kết thúc phiên đấu giá này ngay lập tức?')) return;
       try {
-          const res = await fetch(`/api/seller/auctions/${id}/end`, {
+          const res = await fetch(`/api/seller/auctions/${id}/end`, { 
               method: 'POST',
               headers: { 'Authorization': `Bearer ${token}` }
           });
@@ -484,7 +551,7 @@ function debounce(func, delay = 300) {
   async function deleteAuction(id) {
       if(!confirm('Xóa phiên đấu giá này? Hành động không thể hoàn tác.')) return;
       try {
-          const res = await fetch(`/api/seller/auctions/${id}`, {
+          const res = await fetch(`/api/seller/auctions/${id}`, { 
               method: 'DELETE',
               headers: { 'Authorization': `Bearer ${token}` }
           });
@@ -500,7 +567,7 @@ function debounce(func, delay = 300) {
       endTime.setDate(endTime.getDate() + parseInt(days));
       
       try {
-          const res = await fetch(`/api/seller/auctions/${id}/relist`, {
+          const res = await fetch(`/api/seller/auctions/${id}/relist`, { 
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
               body: JSON.stringify({ endTime: endTime.toISOString() })
@@ -538,8 +605,7 @@ function debounce(func, delay = 300) {
         try {
             const res = await fetch('/api/categories');
             if(res.ok) {
-                const json = await res.json();
-                const categories = json.data || [];
+                const categories = await res.json(); // API trả về mảng trực tiếp
                 const addSelect = document.getElementById('productCategory');
                 const editSelect = document.getElementById('editProductCategory');
                 const options = '<option value="">Chọn danh mục...</option>' + categories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
@@ -547,7 +613,7 @@ function debounce(func, delay = 300) {
                 if (editSelect) editSelect.innerHTML = options;
             }
         } catch(e) {
-            devLog('API/loadCategories', e, true);
+            handleApiError(e, 'loadCategories');
         }
     }
 
@@ -578,6 +644,16 @@ function debounce(func, delay = 300) {
             const categoryId = document.getElementById('productCategory').value;
 
             const files = document.getElementById('addProductImages').files;
+            
+            // BỔ SUNG: Kiểm tra dung lượng ảnh ở Client-side để tránh treo trình duyệt do Base64 quá lớn
+            let totalSize = 0;
+            for(let i=0; i<files.length; i++) totalSize += files[i].size;
+            if (totalSize > 5 * 1024 * 1024) { // Nếu tổng dung lượng > 5MB
+                showNotification('Tổng dung lượng ảnh quá lớn. Vui lòng chọn ảnh có dung lượng nhỏ hơn (Tối đa 5MB).', true);
+                btnSubmit.innerHTML = originalBtnText;
+                btnSubmit.disabled = false;
+                return;
+            }
 
             // Lấy danh sách URL ảnh từ tab Link Online
             const imageUrls = [];
@@ -604,9 +680,10 @@ function debounce(func, delay = 300) {
                 const payload = {
                     name,
                     description,
-                    price: Number(price),
-                    stock: Number(stock),
-                categoryId: categoryId ? Number(categoryId) : null,
+                    priceStarting: Number(price),
+                    stock: Number(stock), 
+                    categoryId: categoryId ? Number(categoryId) : null,
+                    condition: 'NEW', // Thêm giá trị mặc định tránh null pointer ở DB
                     images: allImages
                 };
 
@@ -699,24 +776,24 @@ function debounce(func, delay = 300) {
                 if (!response.ok) throw new Error('Không thể tải thông tin sản phẩm');
                 
                 const json = await response.json();
-                const product = json.data || json; // Trích xuất đúng dữ liệu
+                const product = json; // API trả về thẳng object
                 
-                document.getElementById('editProductId').value = product.Id;
-                document.getElementById('editProductName').value = product.Name;
-                document.getElementById('editProductDescription').value = product.Description;
-                document.getElementById('editProductPrice').value = product.Price;
-                document.getElementById('editProductStock').value = product.Stock;
-            document.getElementById('editProductCategory').value = product.CategoryId || '';
+                document.getElementById('editProductId').value = product.id;
+                document.getElementById('editProductName').value = product.name;
+                document.getElementById('editProductDescription').value = product.description;
+                document.getElementById('editProductPrice').value = product.priceStarting;
+                document.getElementById('editProductStock').value = product.stock;
+                document.getElementById('editProductCategory').value = product.categoryId || '';
 
                 // Hiển thị ảnh cũ
                 const imgContainer = document.getElementById('editCurrentImages');
                 imgContainer.innerHTML = '';
                 if (product.images && product.images.length > 0) {
-                    product.images.forEach(url => {
+                    product.images.forEach(imgObj => {
                         const div = document.createElement('div');
                         div.className = 'position-relative d-inline-block';
                         div.innerHTML = `
-                            <img src="${url}" class="edit-preview-img" style="width: 80px; height: 80px; object-fit: cover; border-radius: 5px;">
+                            <img src="${imgObj.url}" data-id="${imgObj.id}" class="edit-preview-img" style="width: 80px; height: 80px; object-fit: cover; border-radius: 5px;">
                             <button type="button" class="btn-close position-absolute top-0 end-0 bg-white p-1" 
                                     style="font-size: 0.5rem;" onclick="this.parentElement.remove()"></button>
                         `;
@@ -752,11 +829,23 @@ function debounce(func, delay = 300) {
             const keepImages = [];
             const currentImages = document.querySelectorAll('#editCurrentImages img.edit-preview-img');
             currentImages.forEach(img => {
-                keepImages.push(img.getAttribute('src'));
+                if (img.dataset.id) {
+                    keepImages.push(Number(img.dataset.id));
+                }
             });
 
             // Ảnh mới
             const files = document.getElementById('editProductImages').files;
+            
+            let totalSize = 0;
+            for(let i=0; i<files.length; i++) totalSize += files[i].size;
+            if (totalSize > 5 * 1024 * 1024) {
+                showNotification('Tổng dung lượng ảnh tải lên quá lớn (Tối đa 5MB).', true);
+                btnSubmit.innerHTML = originalBtnText;
+                btnSubmit.disabled = false;
+                return;
+            }
+            
             const filePromises = Array.from(files).map(file => {
                 return new Promise((resolve) => {
                     const reader = new FileReader();
@@ -770,10 +859,10 @@ function debounce(func, delay = 300) {
                 const payload = {
                     name,
                     description,
-                    price: Number(price),
-                    stock: Number(stock),
-                categoryId: categoryId ? Number(categoryId) : null,
-                    keepImages,
+                    priceStarting: Number(price),
+                    stock: Number(stock), 
+                    categoryId: categoryId ? Number(categoryId) : null,
+                    keepImageIds: keepImages,
                     newImages
                 };
 
@@ -833,18 +922,18 @@ function debounce(func, delay = 300) {
                 if (!response.ok) throw new Error('Không thể tải thông tin sản phẩm');
                 
                 const json = await response.json();
-                const product = json.data || json; // Trích xuất đúng dữ liệu
+                const product = json; // API trả về thẳng object
                 
-                document.getElementById('viewProductName').textContent = product.Name;
-                document.getElementById('viewProductDescription').textContent = product.Description || 'Không có mô tả';
-                document.getElementById('viewProductPrice').textContent = formatVND(product.Price);
-                document.getElementById('viewProductStock').textContent = product.Stock;
-                document.getElementById('viewProductCreated').textContent = new Date(product.CreatedAt).toLocaleString('vi-VN');
+                document.getElementById('viewProductName').textContent = product.name;
+                document.getElementById('viewProductDescription').textContent = product.description || 'Không có mô tả';
+                document.getElementById('viewProductPrice').textContent = formatVND(product.priceStarting);
+                document.getElementById('viewProductStock').textContent = product.stock;
+                document.getElementById('viewProductCreated').textContent = new Date(product.createdAt).toLocaleString('vi-VN');
                 
                 // Setup Edit button
                 document.getElementById('btnEditFromDetail').onclick = () => {
                     bootstrap.Modal.getInstance(document.getElementById('productDetailModal')).hide();
-                    editProduct(product.Id);
+                    editProduct(product.id);
                 };
 
                 // Images Carousel
@@ -854,16 +943,16 @@ function debounce(func, delay = 300) {
                 listImg.innerHTML = '';
 
                 if (product.images && product.images.length > 0) {
-                    product.images.forEach((url, index) => {
+                    product.images.forEach((imgObj, index) => {
                         // Slide
                         const slide = document.createElement('div');
                         slide.className = `carousel-item ${index === 0 ? 'active' : ''}`;
-                        slide.innerHTML = `<img src="${url}" class="d-block w-100 rounded" style="height: 300px; object-fit: cover;" alt="Slide ${index}">`;
+                        slide.innerHTML = `<img src="${imgObj.url}" class="d-block w-100 rounded" style="height: 300px; object-fit: cover;" alt="Slide ${index}">`;
                         carouselInner.appendChild(slide);
 
                         // Thumbnail
                         const img = document.createElement('img');
-                        img.src = url;
+                        img.src = imgObj.url;
                         img.style.width = '60px';
                         img.style.height = '60px';
                         img.style.objectFit = 'cover';
@@ -893,30 +982,29 @@ function debounce(func, delay = 300) {
                 ]);
 
                 if (!resDetail.ok) throw new Error(`Không thể tải chi tiết đấu giá: ${resDetail.status}`);
-                const detailData = await resDetail.json();
-                const auction = detailData.data;
+                const auction = await resDetail.json();
                 
-                const bidsData = await resBids.json();
-                const bids = bidsData.data || [];
+                const bidsPage = await resBids.json();
+                const bids = bidsPage.content || [];
 
                 // Cập nhật nội dung Modal
                 document.getElementById('detailProductName').textContent = auction.productName || 'Sản phẩm không tên';
                 document.getElementById('detailDescription').textContent = auction.productDescription || 'Không có mô tả.';
-                document.getElementById('detailStartingPrice').textContent = formatVND(auction.starting_price);
-                document.getElementById('detailCurrentPrice').textContent = formatVND(auction.current_price);
+                document.getElementById('detailStartingPrice').textContent = formatVND(auction.startingPrice);
+                document.getElementById('detailCurrentPrice').textContent = formatVND(auction.currentPrice);
                 document.getElementById('detailHighestBidder').textContent = auction.highestBidderName || 'Chưa có';
-                document.getElementById('detailEndTime').textContent = new Date(auction.end_date).toLocaleString('vi-VN');
+                document.getElementById('detailEndTime').textContent = new Date(auction.endDate).toLocaleString('vi-VN');
                 
                 const statusBadge = auction.status === 'ACTIVE' 
                     ? '<span class="badge bg-success">Đang diễn ra</span>' 
                     : '<span class="badge bg-secondary">Đã kết thúc</span>';
                 
                 let statusHtml = statusBadge;
-                if (auction.reserve_price) {
-                    statusHtml += ` <span class="badge bg-warning text-dark ms-2"><i class="fas fa-bolt"></i> Mua đứt: ${formatVND(auction.reserve_price)}</span>`;
+                if (auction.reservePrice) {
+                    statusHtml += ` <span class="badge bg-warning text-dark ms-2"><i class="fas fa-bolt"></i> Mua đứt: ${formatVND(auction.reservePrice)}</span>`;
                 }
-                if (auction.min_bid_increment) {
-                    statusHtml += ` <span class="badge bg-info text-dark ms-2"><i class="fas fa-level-up-alt"></i> Bước giá: ${formatVND(auction.min_bid_increment)}</span>`;
+                if (auction.minBidIncrement) {
+                    statusHtml += ` <span class="badge bg-info text-dark ms-2"><i class="fas fa-level-up-alt"></i> Bước giá: ${formatVND(auction.minBidIncrement)}</span>`;
                 }
                 document.getElementById('detailStatus').innerHTML = statusHtml;
 
@@ -926,8 +1014,8 @@ function debounce(func, delay = 300) {
                 carouselInner.innerHTML = '';
                 thumbList.innerHTML = '';
                 
-                if (auction.images && auction.images.length > 0) {
-                    auction.images.forEach((url, index) => {
+                if (auction.imageUrls && auction.imageUrls.length > 0) {
+                    auction.imageUrls.forEach((url, index) => {
                         // Add to Carousel
                         const slide = document.createElement('div');
                         slide.className = `carousel-item ${index === 0 ? 'active' : ''}`;
@@ -971,68 +1059,26 @@ function debounce(func, delay = 300) {
             }
         }
 
-        // Socket: Thông báo sản phẩm đã bán
-        socket.on('productSold', (data) => {
-            showNotification(data.message);
-            loadAuctions(currentAuctionPage);    
-            loadSoldItems(1);   
-            loadWalletBalance(); // Cập nhật số dư ví
-        });
-
-        // Socket events: Lắng nghe sự kiện đặt giá mới
-        socket.on('bidUpdate', async (data) => {
+        // Xử lý sự kiện WebSocket: có người đặt giá
+        async function handleBidUpdate(data) {
             // 1. Cập nhật DOM Table trực tiếp, KHÔNG gọi lại API gây quá tải server
             const row = document.querySelector(`tr[data-auction-row="${data.auctionId}"]`);
             if (row) {
                 const priceEl = row.querySelector('.current-price');
                 const bidderEl = row.querySelector('.highest-bidder');
                 if (priceEl) priceEl.innerHTML = formatVND(data.bidAmount);
-                if (bidderEl) bidderEl.innerHTML = data.bidderName || 'Khách';
+                if (bidderEl) bidderEl.textContent = data.bidderName || 'Khách';
             }
 
             // 2. Nếu đang mở modal chi tiết của đúng phiên đấu giá đó -> Cập nhật nội dung modal
             if (currentViewingAuctionId && Number(currentViewingAuctionId) === Number(data.auctionId) && document.getElementById('auctionDetailModal').classList.contains('show')) {
-                try {
-                    // Cập nhật giá hiện tại
-                    const priceEl = document.getElementById('detailCurrentPrice');
-                    if (priceEl) priceEl.textContent = formatVND(data.bidAmount);
-
-                    // Tải lại lịch sử đấu giá
-                    const resBids = await fetch(`/api/auctions/${data.auctionId}/bids`);
-                    const bidsData = await resBids.json();
-                    const bids = bidsData.data || [];
-
-                    const bidBody = document.getElementById('detailBidHistory');
-                    if (bidBody) {
-                        bidBody.innerHTML = '';
-                        if (bids.length === 0) {
-                            bidBody.innerHTML = '<tr><td colspan="3" class="text-center">Chưa có lượt đặt giá nào</td></tr>';
-                        } else {
-                            bids.forEach(bid => {
-                                // Ensure bid.bidderName, bid.amount, bid.bid_time are correctly accessed
-                                // based on the API response structure.
-                                // Assuming API returns { bidderName, amount, bid_time }
-                                bidBody.innerHTML += `
-                                    <tr>
-                                        <td>${bid.bidderName || 'Người dùng ẩn'}</td>
-                                        <td class="text-success fw-bold">${formatVND(bid.amount)}</td>
-                                        <td class="small">${new Date(bid.bid_time).toLocaleString('vi-VN')}</td>
-                                    </tr>
-                                `;
-                            });
-                        }
-                    }
-                } catch (e) {
-                    console.error('Socket update error', e);
-                }
+                // Cập nhật giá hiện tại
+                document.getElementById('detailCurrentPrice').textContent = formatVND(data.bidAmount);
+                document.getElementById('detailHighestBidder').textContent = data.bidderName || 'Khách';
+                // Thêm bid mới vào đầu bảng lịch sử
+                document.getElementById('detailBidHistory').insertAdjacentHTML('afterbegin', `<tr><td>${data.bidderName || 'Người dùng ẩn'}</td><td class="text-success fw-bold">${formatVND(data.bidAmount)}</td><td class="small">${new Date().toLocaleString('vi-VN')}</td></tr>`);
             }
-        });
-
-        // Socket: Balance Update
-        socket.on('balanceUpdate', (data) => {
-            document.getElementById('walletBalance').textContent = formatVND(data.balance);
-            showNotification(`💰 Số dư ví đã được cập nhật: ${formatVND(data.balance)}`);
-        });
+        }
 
         // Reset ID khi đóng modal để tránh update sai
         document.getElementById('auctionDetailModal').addEventListener('hidden.bs.modal', () => {

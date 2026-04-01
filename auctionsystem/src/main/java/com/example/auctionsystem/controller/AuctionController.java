@@ -2,9 +2,7 @@ package com.example.auctionsystem.controller;
 
 import com.example.auctionsystem.dto.request.CreateAuctionRequest;
 import com.example.auctionsystem.dto.response.AuctionResponse;
-import com.example.auctionsystem.dto.response.BidResponse;
 import com.example.auctionsystem.service.AuctionService;
-import com.example.auctionsystem.service.BiddingService;
 
 import jakarta.validation.Valid;
 
@@ -41,13 +39,11 @@ import java.util.List;
 public class AuctionController {
     
     private final AuctionService auctionService;
-    private final BiddingService biddingService;
     private final SecurityUtils securityUtils;
     private final AppLogger logger = LoggerFactory.getLogger("AuctionController");
     
-    public AuctionController(AuctionService auctionService, BiddingService biddingService, SecurityUtils securityUtils) {
+    public AuctionController(AuctionService auctionService, SecurityUtils securityUtils) {
         this.auctionService = auctionService;
-        this.biddingService = biddingService;
         this.securityUtils = securityUtils;
     }
     
@@ -125,7 +121,7 @@ public class AuctionController {
         Pageable pageable = PageRequest.of(page, limit);
         // Mặc định chỉ tìm các phiên đang ACTIVE nếu không có status được cung cấp, để khớp với logic cũ của frontend
         String searchStatus = (status == null || status.isEmpty()) ? "ACTIVE" : status;
-        Page<AuctionResponse> auctions = auctionService.searchAuctions(query, minPrice, maxPrice, categoryId, searchStatus, pageable);
-        return ResponseEntity.ok(auctions);
+        Page<AuctionResponse> auctionPage = auctionService.searchAuctions(query, minPrice, maxPrice, categoryId, searchStatus, pageable);
+        return ResponseEntity.ok(auctionPage);
     }
 }

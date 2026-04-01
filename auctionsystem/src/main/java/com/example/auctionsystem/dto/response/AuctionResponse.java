@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * DTO: Phản Hồi Thông Tin Đấu Giá
@@ -25,6 +26,7 @@ public class AuctionResponse {
     private Integer id;
     private Integer productId;
     private String productName;
+    private String productDescription;
     private Integer sellerId;
     private String sellerName;
     private BigDecimal startingPrice;
@@ -32,6 +34,7 @@ public class AuctionResponse {
     private Integer highestBidderId;
     private String highestBidderName;
     private BigDecimal reservePrice;
+    private BigDecimal minBidIncrement;
     private LocalDateTime startDate;
     private LocalDateTime endDate;
     private String status;
@@ -41,4 +44,5 @@ public class AuctionResponse {
     private Long remainingTimeInSeconds;
     private Boolean isOngoing;
     private LocalDateTime createdAt;
+    private List<String> imageUrls;
 }

@@ -73,9 +73,9 @@ public class SecurityConfig {
      */
     @Bean
     public DaoAuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider authProvider = new DaoAuthenticationProvider();
+        DaoAuthenticationProvider authProvider = new DaoAuthenticationProvider(passwordEncoder());
         authProvider.setUserDetailsService(customUserDetailsService);
-        authProvider.setPasswordEncoder(passwordEncoder());
+        // authProvider.setPasswordEncoder(passwordEncoder()); // Đã được set trong constructor
         return authProvider;
     }
     
@@ -113,12 +113,20 @@ public class SecurityConfig {
             .authorizeHttpRequests(authz -> authz
                 // Public endpoints - không cần authentication
                 .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/categories", "/api/products", "/api/auctions", "/api/auctions/search", "/api/auctions/{id}").permitAll()
+                .requestMatchers(HttpMethod.GET,
+                        "/api/categories", "/api/categories/**",
+                        "/api/products", "/api/products/search", "/api/products/category/**", "/api/products/seller/**",
+                        "/api/auctions", "/api/auctions/search", "/api/auctions/ended", "/api/auctions/seller/**", "/api/auctions/{id}",
+                        "/api/bids/auction/**",
+                        "/api/images/**"
+                ).permitAll()
                 .requestMatchers("/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
-                .requestMatchers("/ws/**").permitAll()
+                .requestMatchers("/ws/**", "/socket.io/**").permitAll()
                 .requestMatchers("/", "/index", "/index.html", "/favicon.ico", "/*.html", "/static/**", "/templates/**", "/css/**", "/js/**", "/images/**").permitAll()
                 
                 // Seller endpoints
+                // BỔ SUNG: Cho phép Seller truy cập vào các API của mình
+                .requestMatchers("/api/seller/**").hasAnyRole("SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/products", "/api/auctions").hasAnyRole("SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/products/**", "/api/auctions/**").hasAnyRole("SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/products/**", "/api/auctions/**").hasAnyRole("SELLER", "ADMIN")
@@ -130,7 +138,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.DELETE, "/api/admin/**").hasRole("ADMIN")
                 
                 // User authenticated endpoints
-                .requestMatchers(HttpMethod.GET, "/api/users/**").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/users/**", "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/users/**").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/bids/**").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/reviews/**").authenticated()

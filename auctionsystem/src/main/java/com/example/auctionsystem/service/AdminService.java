@@ -7,6 +7,7 @@ import com.example.auctionsystem.repository.*;
 import com.example.auctionsystem.logger.LoggerFactory;
 import com.example.auctionsystem.logger.LoggerFactory.AppLogger;
 import lombok.extern.slf4j.Slf4j;
+import java.util.Base64;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -104,8 +105,21 @@ public class AdminService {
             String roles = user.getRoles().stream()
                     .map(Role::getName)
                     .collect(Collectors.joining(", "));
-            // Giả sử có một constructor hoặc builder phù hợp trong AdminUserResponse
-            return new AdminUserResponse(user.getId(), user.getFullName(), user.getEmail(), user.getAvatar(), user.getIsActive(), roles);
+
+            String avatarUrl = null;
+            if (user.getAvatar() != null && user.getAvatar().length > 0) {
+                String avatarStr = new String(user.getAvatar());
+                avatarStr = avatarStr.replaceAll("[\\r\\n\\t]", "").trim();
+                if (avatarStr.startsWith("\"") && avatarStr.endsWith("\"")) {
+                    avatarStr = avatarStr.substring(1, avatarStr.length() - 1);
+                }
+                if (avatarStr.startsWith("data:image")) {
+                    avatarUrl = avatarStr;
+                } else {
+                    avatarUrl = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(user.getAvatar());
+                }
+            }
+            return new AdminUserResponse(user.getId(), user.getFullName(), user.getEmail(), avatarUrl, user.getIsActive(), roles);
         });
     }
     
@@ -131,12 +145,15 @@ public class AdminService {
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy người dùng", "User"));
         Role role = roleRepository.findByName(roleName)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy vai trò", "Role"));
-
-        user.getRoles().clear();
-        user.getRoles().add(role);
-        logActivity(null, "ADMIN_UPDATE_USER_ROLE", "Admin updated role for user " + userId + " to " + roleName);
-        userRepository.save(user);
-        logger.info("Đã cập nhật vai trò cho người dùng {} thành {}", userId, roleName);
+        
+        // Chỉ thêm role nếu người dùng chưa có
+        boolean hasRole = user.getRoles().stream().anyMatch(r -> r.getName().equals(roleName));
+        if (!hasRole) {
+            user.getRoles().add(role);
+            userRepository.save(user);
+            logActivity(null, "ADMIN_ADD_USER_ROLE", "Admin added role " + roleName + " for user " + userId);
+            logger.info("Đã thêm vai trò {} cho người dùng {}", roleName, userId);
+        }
     }
 
     @Transactional
