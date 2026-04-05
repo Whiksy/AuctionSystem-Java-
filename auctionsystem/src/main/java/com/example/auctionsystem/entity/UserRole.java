@@ -36,7 +36,8 @@ public class UserRole {
     @JoinColumn(name = "user_id", nullable = false, foreignKey = @ForeignKey(name = "fk_user_roles_user"))
     private User user;
     
-    @ManyToOne(fetch = FetchType.LAZY)
+    // CHUẨN HÓA: Dùng EAGER để tránh LazyInitializationException khi Spring Security lấy quyền (Authorities)
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "role_id", nullable = false, foreignKey = @ForeignKey(name = "fk_user_roles_role"))
     private Role role;
     

@@ -43,10 +43,39 @@ public class EmailService {
     }
 
     @Async
-    public void sendAuctionWinEmail(String buyerEmail, String buyerName, String productName, BigDecimal amount, Integer auctionId) {
-        String subject = "🎉 Chúc mừng! Bạn đã thắng phiên đấu giá";
-        String html = EmailTemplateUtil.getAuctionWinEmailTemplate(buyerName, productName, amount, auctionId);
+    public void sendAuctionWinEmail(String buyerEmail, String buyerName, String productName, BigDecimal amount, Integer auctionId, String address) {
+        String subject = "🎉 Hóa đơn thanh toán & Xác nhận giao hàng - Phiên đấu giá #" + auctionId;
+        String pickupCode = "AP-" + String.format("%06d", auctionId);
+        String html = "<div style=\"font-family: Arial, sans-serif; padding: 20px; line-height: 1.6; max-width: 600px; border: 1px solid #ddd; border-radius: 8px;\">"
+                + "<h2 style=\"color: #28a745; text-align: center;\">Thanh Toán Thành Công!</h2>"
+                + "<p>Xin chào <strong>" + buyerName + "</strong>,</p>"
+                + "<p>Hệ thống xác nhận bạn đã thanh toán thành công và chiến thắng phiên đấu giá.</p>"
+                + "<table style=\"width: 100%; border-collapse: collapse; margin-top: 15px;\">"
+                + "<tr style=\"background-color: #f8f9fa;\"><td style=\"padding: 10px; border: 1px solid #ddd;\"><strong>Sản phẩm:</strong></td><td style=\"padding: 10px; border: 1px solid #ddd;\">" + productName + "</td></tr>"
+                + "<tr><td style=\"padding: 10px; border: 1px solid #ddd;\"><strong>Mã đấu giá:</strong></td><td style=\"padding: 10px; border: 1px solid #ddd;\">#" + auctionId + "</td></tr>"
+                + "<tr style=\"background-color: #f8f9fa;\"><td style=\"padding: 10px; border: 1px solid #ddd;\"><strong>Tổng thanh toán:</strong></td><td style=\"padding: 10px; border: 1px solid #ddd; color: #d9534f; font-weight: bold;\">" + amount + " ₫</td></tr>"
+                + "</table>"
+                + "<h3 style=\"margin-top: 25px; color: #dc3545;\">🔐 Mã Xác Nhận Giao Hàng:</h3>"
+                + "<p style=\"padding: 15px; background: #fff3cd; border-left: 4px solid #ffc107; font-size: 24px; text-align: center; font-weight: bold; letter-spacing: 3px; color: #d9534f;\">" + pickupCode + "</p>"
+                + "<p style=\"color: #dc3545; font-style: italic; font-size: 14px;\">* <strong>QUAN TRỌNG:</strong> CHỈ cung cấp mã này cho người bán <strong>SAU KHI</strong> bạn đã nhận và kiểm tra sản phẩm thành công. Giao mã này đồng nghĩa với việc bạn xác nhận đơn hàng đã hoàn tất.</p>"
+                + "<h3 style=\"margin-top: 25px; color: #17a2b8;\">📦 Thông tin giao hàng:</h3>"
+                + "<p>Sản phẩm của bạn đang được người bán chuẩn bị và sẽ được giao đến địa chỉ sau:</p>"
+                + "<p style=\"padding: 15px; background: #e9ecef; border-left: 4px solid #17a2b8; font-weight: bold;\">" + (address != null && !address.trim().isEmpty() ? address : "Chưa có địa chỉ. Vui lòng liên hệ người bán gấp!") + "</p>"
+                + "<p style=\"margin-top: 20px; font-size: 13px; color: #6c757d; text-align: center;\">Cảm ơn bạn đã tin tưởng sử dụng dịch vụ của AuctionSystem.</p>"
+                + "</div>";
         sendMail(buyerEmail, subject, html);
+    }
+
+    // Bỏ @Async ở đây để tránh lỗi Nested Async (chỉ giữ @Async ở hàm sendMail gốc)
+    public void sendOtpEmail(String toEmail, String userName, String otp, String subject) {
+        String html = "<div style=\"font-family: Arial, sans-serif; padding: 20px; line-height: 1.6;\">"
+                + "<h2>Xin chào " + userName + ",</h2>"
+                + "<p>Bạn đã yêu cầu: <b>" + subject + "</b>.</p>"
+                + "<p>Mã OTP của bạn là: <strong style=\"font-size: 28px; color: #d9534f; letter-spacing: 3px;\">" + otp + "</strong></p>"
+                + "<p>Mã này sẽ hết hạn trong vòng 5 phút.</p>"
+                + "<p>Nếu bạn không thực hiện yêu cầu này, vui lòng đổi mật khẩu ngay để bảo mật tài khoản.</p>"
+                + "</div>";
+        sendMail(toEmail, subject, html);
     }
 
     @Async

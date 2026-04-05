@@ -56,9 +56,9 @@ public class Wallet {
     protected void onCreate() {
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
-        balance = BigDecimal.ZERO;
-        totalDeposited = BigDecimal.ZERO;
-        totalWithdrawn = BigDecimal.ZERO;
+        if (balance == null) balance = BigDecimal.ZERO;
+        if (totalDeposited == null) totalDeposited = BigDecimal.ZERO;
+        if (totalWithdrawn == null) totalWithdrawn = BigDecimal.ZERO;
     }
     
     @PreUpdate

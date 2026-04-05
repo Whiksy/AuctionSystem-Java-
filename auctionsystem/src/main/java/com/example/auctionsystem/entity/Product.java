@@ -84,8 +84,8 @@ public class Product {
     protected void onCreate() {
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
-        isActive = true;
-        stock = stock != null ? stock : 1;
+        if (isActive == null) isActive = true;
+        if (stock == null) stock = 1;
     }
     
     @PreUpdate

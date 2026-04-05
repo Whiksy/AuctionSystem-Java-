@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS Users (
   password_hash VARCHAR(255) COMMENT 'Hash mật khẩu (bcrypt)',
   full_name VARCHAR(255) COMMENT 'Tên đầy đủ',
   avatar LONGBLOB COMMENT 'Ảnh đại diện (lưu dạng base64 hoặc binary)',
-  phone VARCHAR(20) COMMENT 'Số điện thoại',
+  phone VARCHAR(20) UNIQUE COMMENT 'Số điện thoại',
   address VARCHAR(500) COMMENT 'Địa chỉ',
   city VARCHAR(100) COMMENT 'Thành phố',
   postal_code VARCHAR(20) COMMENT 'Mã bưu điện',
@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS Users (
   total_items_sold INT DEFAULT 0 COMMENT 'Tổng mục bán',
   is_verified BOOLEAN DEFAULT FALSE COMMENT 'Tài khoản đã xác minh',
   is_active BOOLEAN DEFAULT TRUE COMMENT 'Tài khoản đang hoạt động',
+  otp_code VARCHAR(10) NULL COMMENT 'Mã OTP dùng một lần',
+  otp_expiry DATETIME NULL COMMENT 'Thời gian hết hạn OTP',
+  pending_email VARCHAR(255) NULL COMMENT 'Email đang chờ xác thực để thay đổi',
+  pending_phone VARCHAR(20) NULL COMMENT 'SĐT đang chờ xác thực để thay đổi',
   google_id VARCHAR(255) UNIQUE COMMENT 'Google OAuth ID',
   facebook_id VARCHAR(255) UNIQUE COMMENT 'Facebook OAuth ID',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP COMMENT 'Ngày tạo',
@@ -270,6 +274,30 @@ CREATE TABLE IF NOT EXISTS Activities (
   INDEX idx_action (action),
   INDEX idx_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Bảng ghi nhật ký hoạt động';
+
+-- ============================================================================
+-- Bảng Mã Khuyến Mãi (Promotions)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS Promotions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(50) UNIQUE NOT NULL,
+  reward_amount DECIMAL(15, 2) NOT NULL,
+  max_uses INT DEFAULT 1,
+  used_count INT DEFAULT 0,
+  expiry_date DATETIME NOT NULL,
+  is_active BOOLEAN DEFAULT TRUE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS PromotionUsages (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  promotion_id INT NOT NULL,
+  user_id INT NOT NULL,
+  used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (promotion_id) REFERENCES Promotions(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES Users(id) ON DELETE CASCADE,
+  UNIQUE KEY unique_user_promo (promotion_id, user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
 -- Bảng Cấu Hình Hệ Thống

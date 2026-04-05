@@ -13,11 +13,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/user") // Đổi đường dẫn để khớp với frontend
+@RequestMapping("/api/users") // Sửa đường dẫn để khớp với frontend
 public class WalletController {
 
     private final WalletService walletService;

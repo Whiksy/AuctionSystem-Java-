@@ -7,6 +7,8 @@ import com.example.auctionsystem.repository.*;
 import com.example.auctionsystem.logger.LoggerFactory;
 import com.example.auctionsystem.logger.LoggerFactory.AppLogger;
 import lombok.extern.slf4j.Slf4j;
+import java.util.Base64;
+import jakarta.persistence.EntityManager;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -42,6 +44,7 @@ public class AdminService {
     private final PaymentRepository paymentRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final AuctionService auctionService;
+    private final EntityManager entityManager;
     private final AppLogger logger = LoggerFactory.getLogger("AdminService");
     
     public AdminService(
@@ -52,7 +55,8 @@ public class AdminService {
             ProductRepository productRepository,
             PaymentRepository paymentRepository,
             SimpMessagingTemplate messagingTemplate,
-            AuctionService auctionService
+            AuctionService auctionService,
+            EntityManager entityManager
     ) {
         this.userRepository = userRepository;
         this.auctionRepository = auctionRepository;
@@ -62,6 +66,7 @@ public class AdminService {
         this.paymentRepository = paymentRepository;
         this.messagingTemplate = messagingTemplate;
         this.auctionService = auctionService;
+        this.entityManager = entityManager;
     }
     
     /**
@@ -83,13 +88,59 @@ public class AdminService {
         long activeAuctions = auctionRepository.countByStatus(Auction.AuctionStatus.ACTIVE);
         long endedAuctions = auctionRepository.countByStatus(Auction.AuctionStatus.ENDED);
         
+        long totalProducts = productRepository.count();
+        
+        // Tính tổng doanh thu toàn hệ thống
+        List<Payment> allPayments = paymentRepository.findAll();
+        java.math.BigDecimal totalRevenue = allPayments.stream()
+            .filter(p -> p.getType() == Payment.PaymentType.PAYMENT && p.getStatus() == Payment.PaymentStatus.SUCCESS)
+            .map(Payment::getAmount)
+            .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+        
         stats.put("totalUsers", totalUsers);
         stats.put("activeUsers", activeUsers);
         stats.put("inactiveUsers", inactiveUsers);
         stats.put("totalAuctions", totalAuctions);
         stats.put("activeAuctions", activeAuctions);
         stats.put("endedAuctions", endedAuctions);
+        stats.put("totalProducts", totalProducts);
+        stats.put("totalRevenue", totalRevenue);
         
+        // 1. Bổ sung dữ liệu Hoạt động gần đây (5 hoạt động mới nhất)
+        try {
+            org.springframework.data.domain.Page<Activity> recentActivityPage = activityRepository.findAll(
+                org.springframework.data.domain.PageRequest.of(0, 5, org.springframework.data.domain.Sort.by("createdAt").descending())
+            );
+            java.util.List<java.util.Map<String, Object>> activitiesList = recentActivityPage.getContent().stream().map(a -> {
+                java.util.Map<String, Object> map = new java.util.HashMap<>();
+                map.put("action", a.getAction());
+                map.put("description", a.getDescription());
+                map.put("createdAt", a.getCreatedAt());
+                return map;
+            }).collect(java.util.stream.Collectors.toList());
+            stats.put("activity", activitiesList);
+        } catch (Exception e) {
+            logger.error("Lỗi khi lấy danh sách hoạt động gần đây", e);
+        }
+
+        // 2. Bổ sung dữ liệu Phiên đấu giá kết thúc gần đây (5 phiên mới nhất)
+        try {
+            org.springframework.data.domain.Page<com.example.auctionsystem.dto.response.AuctionResponse> recentEndedAuctions = 
+                auctionService.searchAuctions(null, null, null, null, "ENDED", 
+                    org.springframework.data.domain.PageRequest.of(0, 5, org.springframework.data.domain.Sort.by("endDate").descending()));
+            stats.put("recentEnded", recentEndedAuctions.getContent());
+        } catch (Exception e) {
+            logger.error("Lỗi khi lấy danh sách phiên kết thúc", e);
+        }
+
+        // 3. Bổ sung dữ liệu vẽ Biểu đồ tròn Trạng thái
+        java.util.List<java.util.Map<String, Object>> statusChart = new java.util.ArrayList<>();
+        statusChart.add(java.util.Map.of("Status", "Đang diễn ra", "Count", activeAuctions));
+        statusChart.add(java.util.Map.of("Status", "Đã kết thúc", "Count", endedAuctions));
+        long cancelledAuctions = totalAuctions - activeAuctions - endedAuctions;
+        statusChart.add(java.util.Map.of("Status", "Hủy/Khác", "Count", cancelledAuctions > 0 ? cancelledAuctions : 0));
+        stats.put("statusChart", statusChart);
+
         return stats;
     }
     
@@ -98,14 +149,19 @@ public class AdminService {
      */
     @Transactional(readOnly = true)
     public Page<AdminUserResponse> getAllUsersWithRoles(int page, int limit) {
-        Pageable pageable = PageRequest.of(page, limit);
+        // Sắp xếp người dùng mới nhất lên đầu
+        Pageable pageable = PageRequest.of(page, limit, org.springframework.data.domain.Sort.by("createdAt").descending());
         Page<User> userPage = userRepository.findAll(pageable);
         return userPage.map(user -> {
             String roles = user.getRoles().stream()
                     .map(Role::getName)
                     .collect(Collectors.joining(", "));
-            // Giả sử có một constructor hoặc builder phù hợp trong AdminUserResponse
-            return new AdminUserResponse(user.getId(), user.getFullName(), user.getEmail(), user.getAvatar(), user.getIsActive(), roles);
+
+            String avatarUrl = null;
+            if (user.getAvatar() != null && user.getAvatar().length > 0) {
+                avatarUrl = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(user.getAvatar());
+            }
+            return new AdminUserResponse(user.getId(), user.getFullName(), user.getEmail(), avatarUrl, user.getIsActive(), roles);
         });
     }
     
@@ -117,9 +173,20 @@ public class AdminService {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new NotFoundException("Không tìm thấy người dùng", "User"));
         
+        boolean isTargetAdmin = user.getRoles().stream().anyMatch(r -> r.getName().equals("ADMIN"));
+        if (isTargetAdmin && !isActive) {
+            throw new com.example.auctionsystem.exception.ForbiddenException("Không thể khóa tài khoản của Quản trị viên (ADMIN)", "User");
+        }
+        
         user.setIsActive(isActive);
         User updatedUser = userRepository.save(user);
         logActivity(null, "ADMIN_UPDATE_USER_STATUS", "Admin updated status for user " + userId + " to " + isActive);
+        
+        if (!isActive) {
+            // Đẩy thông báo WebSocket realtime để ép người dùng bị khóa văng ra khỏi hệ thống
+            messagingTemplate.convertAndSend("/queue/notifications-" + userId, 
+                java.util.Map.of("type", "ACCOUNT_LOCKED", "message", "Tài khoản của bạn đã bị khóa bởi Quản trị viên.", "isError", true));
+        }
         
         logger.info("Cập nhật trạng thái người dùng", userId + " - " + isActive);
         return updatedUser;
@@ -129,22 +196,62 @@ public class AdminService {
     public void updateUserRole(Integer userId, String roleName) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy người dùng", "User"));
-        Role role = roleRepository.findByName(roleName)
-                .orElseThrow(() -> new NotFoundException("Không tìm thấy vai trò", "Role"));
+        
+        boolean isTargetAdmin = user.getRoles().stream().anyMatch(r -> r.getName().equals("ADMIN"));
+        if (isTargetAdmin) {
+            throw new com.example.auctionsystem.exception.ForbiddenException("Không thể thay đổi vai trò của Quản trị viên (ADMIN)", "User");
+        }
 
-        user.getRoles().clear();
-        user.getRoles().add(role);
-        logActivity(null, "ADMIN_UPDATE_USER_ROLE", "Admin updated role for user " + userId + " to " + roleName);
-        userRepository.save(user);
-        logger.info("Đã cập nhật vai trò cho người dùng {} thành {}", userId, roleName);
+        if ("ADMIN".equalsIgnoreCase(roleName)) {
+            throw new com.example.auctionsystem.exception.ForbiddenException("Không thể cấp quyền Quản trị viên (ADMIN) qua chức năng này", "User");
+        }
+
+        // Tăng cường tính ổn định: Quét cả tên gốc lẫn tiền tố ROLE_ để tránh lỗi mapping Spring Security
+        Role role = roleRepository.findByName(roleName)
+                .orElseGet(() -> roleRepository.findByName("ROLE_" + roleName)
+                .orElseThrow(() -> new NotFoundException("Không tìm thấy vai trò " + roleName, "Role")));
+        
+        try {
+            // Chuẩn OOP Enterprise: Gán đè toàn bộ Collection mới để ép Hibernate thực thi quá trình làm mới (DELETE toàn bộ -> INSERT)
+            java.util.Set<Role> newRoles = new java.util.HashSet<>();
+            newRoles.add(role);
+            user.setRoles(newRoles);
+            
+            userRepository.save(user);
+        } catch (Exception e) {
+            logger.error("Lỗi 500 khi cập nhật Role cho User " + userId, e);
+            throw new RuntimeException("Lỗi Database khi cập nhật quyền: " + e.getMessage());
+        }
+
+        // Tự động dọn dẹp các yêu cầu nâng cấp Seller nếu có (đảm bảo logic CRUD đồng bộ)
+        if ("SELLER".equalsIgnoreCase(roleName)) {
+            List<Activity> pendingRequests = activityRepository.findByUserId(userId).stream()
+                    .filter(a -> "REQUEST_SELLER".equals(a.getAction()))
+                    .collect(Collectors.toList());
+            if (!pendingRequests.isEmpty()) {
+                activityRepository.deleteAll(pendingRequests);
+            }
+        }
+
+        logActivity(null, "ADMIN_UPDATE_USER_ROLE", "Admin updated role to " + roleName + " for user " + userId);
+        logger.info("Đã cập nhật vai trò {} cho người dùng {}", roleName, userId);
+        
+        // Bắn tín hiệu realtime để ép tài khoản bị đổi quyền tự đăng xuất và cập nhật lại Token mới
+        messagingTemplate.convertAndSend("/queue/notifications-" + userId, 
+            java.util.Map.of("type", "ROLE_UPDATED", "message", "Quản trị viên đã thay đổi quyền của bạn thành " + roleName + ". Hệ thống sẽ tự động đăng xuất để áp dụng thay đổi.", "isError", false));
     }
 
     @Transactional
     public void deleteUser(Integer userId) {
-        if (!userRepository.existsById(userId)) {
-            throw new NotFoundException("Không tìm thấy người dùng", "User");
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new NotFoundException("Không tìm thấy người dùng", "User"));
+                
+        boolean isTargetAdmin = user.getRoles().stream().anyMatch(r -> r.getName().equals("ADMIN"));
+        if (isTargetAdmin) {
+            throw new com.example.auctionsystem.exception.ForbiddenException("Không thể xóa tài khoản Quản trị viên (ADMIN)", "User");
         }
-        userRepository.deleteById(userId);
+        
+        userRepository.delete(user);
         logActivity(null, "ADMIN_DELETE_USER", "Admin deleted user " + userId);
         logger.info("Đã xóa người dùng {}", userId);
     }
@@ -168,11 +275,16 @@ public class AdminService {
         Activity activity = activityRepository.findById(activityId)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy yêu cầu", "Activity"));
         User user = activity.getUser();
-        if (approve) {
-            updateUserRole(user.getId(), RoleName.SELLER.name());
-            logActivity(null, "ADMIN_APPROVE_SELLER", "Admin approved seller request for user " + user.getId());
-        }
+        
+        // Xóa yêu cầu khỏi bảng Activity trước để tránh xung đột Hibernate Context
         activityRepository.delete(activity);
+        
+        if (approve) {
+            updateUserRole(user.getId(), "SELLER");
+            logActivity(null, "ADMIN_APPROVE_SELLER", "Admin approved seller request for user " + user.getId());
+        } else {
+            logActivity(null, "ADMIN_REJECT_SELLER", "Admin rejected seller request for user " + user.getId());
+        }
         logger.info("Đã xử lý yêu cầu làm người bán cho activity {}", activityId);
     }
     
@@ -229,16 +341,16 @@ public class AdminService {
         Payment payment = paymentRepository.findById(paymentId)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy yêu cầu rút tiền", "Payment"));
 
-        String userTopic = "/queue/wallet-updates-" + payment.getUser().getId();
+        String userTopic = "/queue/wallet-" + payment.getUser().getId();
         if (approve) {
             payment.setStatus(Payment.PaymentStatus.SUCCESS);
             logActivity(null, "ADMIN_APPROVE_WITHDRAWAL", "Admin approved withdrawal request " + paymentId);
-            messagingTemplate.convertAndSend(userTopic, Map.of("message", "Yêu cầu rút tiền của bạn đã được chấp thuận.", "isError", false));
+            messagingTemplate.convertAndSend(userTopic, Map.of("type", "WALLET_UPDATE", "message", "Yêu cầu rút tiền của bạn đã được Admin chấp thuận.", "isError", false));
             logger.info("Đã chấp thuận yêu cầu rút tiền {}", paymentId);
         } else {
             payment.setStatus(Payment.PaymentStatus.CANCELLED);
             logActivity(null, "ADMIN_REJECT_WITHDRAWAL", "Admin rejected withdrawal request " + paymentId);
-            messagingTemplate.convertAndSend(userTopic, Map.of("message", "Yêu cầu rút tiền của bạn đã bị từ chối.", "isError", true));
+            messagingTemplate.convertAndSend(userTopic, Map.of("type", "WALLET_UPDATE", "message", "Yêu cầu rút tiền của bạn đã bị từ chối.", "isError", true));
             logger.warn("Đã từ chối yêu cầu rút tiền {}", paymentId);
         }
         paymentRepository.save(payment);
@@ -286,8 +398,12 @@ public class AdminService {
     @Transactional(readOnly = true)
     public Page<AuctionResponse> getAllAuctionsForAdmin(String searchTerm, int page, int limit) {
         // Sử dụng lại hàm search của AuctionService, truyền status là null để không lọc theo status
-        Pageable pageable = PageRequest.of(page, limit);
-        return auctionService.searchAuctions(searchTerm, null, null, null, null, pageable);
+        // Đồng bộ sắp xếp: ACTIVE lên đầu, sau đó là các phiên sắp kết thúc
+        Pageable pageable = PageRequest.of(page, limit, org.springframework.data.domain.Sort.by(
+            org.springframework.data.domain.Sort.Order.asc("status"),
+            org.springframework.data.domain.Sort.Order.asc("endDate")
+        ));
+        return auctionService.searchAuctions(searchTerm, null, null, null, "ALL", pageable);
     }
 
     /**
@@ -306,6 +422,7 @@ public class AdminService {
         auction.setEndDate(java.time.LocalDateTime.now());
         logActivity(null, "ADMIN_END_AUCTION", "Admin ended auction " + auctionId);
         auctionRepository.save(auction);
+        messagingTemplate.convertAndSend("/topic/auctions", Map.of("id", auctionId, "status", "ENDED"));
         logger.info("Admin đã kết thúc phiên đấu giá {}", auctionId);
     }
 }

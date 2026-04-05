@@ -10,6 +10,22 @@
     <!-- Custom CSS -->
     <link rel="stylesheet" href="/css/seller.css">
     <style>
+        body { background-color: #f8f9fa; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .sidebar { position: fixed; top: 0; left: 0; height: 100vh; width: 260px; background: #fff; box-shadow: 2px 0 10px rgba(0,0,0,0.05); z-index: 1000; display: flex; flex-direction: column; }
+        .sidebar-header { padding: 20px; border-bottom: 1px solid #eee; }
+        .sidebar-menu { flex-grow: 1; overflow-y: auto; padding-top: 10px; }
+        .sidebar .nav-link { color: #555; padding: 12px 20px; margin: 4px 15px; border-radius: 8px; transition: all 0.3s; font-weight: 500; }
+        .sidebar .nav-link:hover, .sidebar .nav-link.active { background: #eef2ff; color: #4e73df; }
+        .sidebar .nav-link i { width: 25px; }
+        .main-content { margin-left: 260px; padding: 30px; min-height: 100vh; }
+        .stats-card { border-radius: 12px; border: none; box-shadow: 0 4px 6px rgba(0,0,0,0.05); transition: transform 0.3s; }
+        .stats-card:hover { transform: translateY(-5px); }
+        .stats-card.text-white:nth-child(1) .card-body { background: linear-gradient(45deg, #4e73df, #224abe); border-radius: 12px;}
+        .stats-card.text-white:nth-child(2) .card-body { background: linear-gradient(45deg, #1cc88a, #13855c); border-radius: 12px;}
+        .stats-card.text-white:nth-child(3) .card-body { background: linear-gradient(45deg, #f6c23e, #dda20a); border-radius: 12px;}
+        .stats-card.text-white:nth-child(4) .card-body { background: linear-gradient(45deg, #e74a3b, #be2617); border-radius: 12px;}
+        .fade-in { animation: fadeIn 0.5s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
         .product-card.out-of-stock {
             opacity: 0.7;
         }
@@ -24,53 +40,48 @@
     </style>
 </head>
 <body>
-    <nav class="navbar navbar-expand-lg navbar-light fixed-top">
-        <div class="container">
-            <a class="navbar-brand fw-bold" href="/"><i class="fas fa-gavel"></i> AuctionPro</a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item"><a class="nav-link" href="#dashboard">Bảng điều khiển</a></li>
-                    <li class="nav-item"><a class="nav-link" href="#products">Sản phẩm</a></li>
-                    <li class="nav-item"><a class="nav-link" href="#auctions">Đấu giá</a></li>
-                    <!-- Wallet Dropdown -->
-                    <li class="nav-item dropdown ms-3">
-                        <a class="nav-link dropdown-toggle fw-bold text-success" href="#" id="walletDropdown" role="button" data-bs-toggle="dropdown">
-                            <i class="fas fa-wallet"></i> <span id="walletBalance">0 ₫</span>
-                        </a>
-                        <ul class="dropdown-menu dropdown-menu-end">
-                            <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#depositModal"><i class="fas fa-plus-circle text-success me-2"></i>Nạp tiền</a></li>
-                            <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#withdrawModal"><i class="fas fa-paper-plane text-info me-2"></i>Rút tiền</a></li>
-                        </ul>
-                    </li>
-                    <!-- Dropdown User -->
-                    <li class="nav-item dropdown ms-3">
-                        <a class="nav-link dropdown-toggle d-flex align-items-center" href="#" id="sellerDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                            <img id="navAvatar" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCI+PHJlY3Qgd2lkdGg9IjMwIiBoZWlnaHQ9IjMwIiBmaWxsPSIjY2NjIi8+PC9zdmc+" class="rounded-circle me-2" width="30" height="30" style="object-fit: cover;">
-                            <span id="navName">Seller</span>
-                        </a>
-                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="sellerDropdown">
-                            <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#editProfileModal"><i class="fas fa-user-circle me-2"></i>Hồ sơ cá nhân</a></li>
-                            <li><hr class="dropdown-divider"></li>
-                            <li><a class="dropdown-item text-danger" href="#" onclick="logout()"><i class="fas fa-sign-out-alt me-2"></i>Đăng xuất</a></li>
-                        </ul>
-                    </li>
-                </ul>
-            </div>
+    <!-- Sidebar Layout -->
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <a class="navbar-brand fw-bold fs-4 text-primary" href="/"><i class="fas fa-gavel"></i> AuctionPro</a>
         </div>
-    </nav>
+        <div class="sidebar-menu">
+            <div class="d-flex align-items-center mb-4 px-3 mt-3">
+                <img id="navAvatar" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCI+PHJlY3Qgd2lkdGg9IjMwIiBoZWlnaHQ9IjMwIiBmaWxsPSIjY2NjIi8+PC9zdmc+" class="rounded-circle me-3 border border-2 border-white shadow-sm" width="50" height="50" style="object-fit: cover;">
+                <div>
+                    <h6 class="mb-0 fw-bold" id="navName">Seller</h6>
+                    <small class="text-muted" id="sellerName">Người bán</small>
+                </div>
+            </div>
+            
+            <nav class="nav flex-column">
+                <a class="nav-link active" href="#" onclick="showSection('dashboard')"><i class="fas fa-tachometer-alt"></i> Bảng điều khiển</a>
+                <a class="nav-link" href="#" onclick="showSection('products')"><i class="fas fa-box"></i> Quản lý sản phẩm</a>
+                <a class="nav-link" href="#" onclick="showSection('auctions')"><i class="fas fa-gavel"></i> Quản lý đấu giá</a>
+                <a class="nav-link" href="#" onclick="showSection('soldItems')"><i class="fas fa-file-invoice-dollar"></i> Đơn hàng đã bán</a>
+                <hr class="my-2">
+                <a class="nav-link" href="#" onclick="window.walletUI.openDeposit()"><i class="fas fa-plus-circle text-success"></i> Nạp tiền vào ví</a>
+                <a class="nav-link" href="#" onclick="window.walletUI.openWithdraw()"><i class="fas fa-paper-plane text-info"></i> Rút tiền về MoMo</a>
+                <a class="nav-link" href="#" data-bs-toggle="modal" data-bs-target="#promoCodeModal"><i class="fas fa-gift text-warning"></i> Nhập mã khuyến mãi</a>
+                <a class="nav-link" href="#" onclick="window.profileUI.open()"><i class="fas fa-user-cog text-secondary"></i> Hồ sơ cá nhân</a>
+                <hr class="my-2">
+                <a class="nav-link text-danger" href="#" onclick="logout()"><i class="fas fa-sign-out-alt"></i> Đăng xuất</a>
+            </nav>
+        </div>
+    </div>
 
-    <div class="container mt-5 pt-5">
-        <div class="row mb-5">
-            <div class="col-12 text-center fade-in">
-                <h1 class="display-4">Chào mừng, <span id="sellerName">Người bán</span>!</h1>
-                <p class="lead">Quản lý sản phẩm và tạo phiên đấu giá của bạn.</p>
+    <!-- Main Content -->
+    <div class="main-content">
+        <div class="d-flex justify-content-between align-items-center mb-4 fade-in">
+            <h2 id="pageTitle" class="h3 mb-0 text-gray-800 fw-bold">Bảng điều khiển</h2>
+            <div class="wallet-badge bg-white px-4 py-2 rounded-pill shadow-sm border border-success border-opacity-25 d-flex align-items-center">
+                <i class="fas fa-wallet text-success me-2 fs-4"></i>
+                <span class="text-muted me-2">Số dư:</span>
+                <strong id="walletBalance" class="text-success fs-5 mb-0">0 ₫</strong>
             </div>
         </div>
 
-        <section id="dashboard" class="mb-5">
+        <div id="dashboard-section" class="section fade-in">
             <div class="row">
                 <div class="col-md-3 mb-4">
                     <div class="card stats-card text-white">
@@ -128,22 +139,22 @@
                     </div>
                 </div>
             </div>
-        </section>
+        </div>
 
-        <section id="products" class="mb-5">
+        <div id="products-section" class="section d-none fade-in">
             <div class="d-flex justify-content-between align-items-center mb-4">
-                <h2 class="fade-in">Quản lý sản phẩm</h2>
+                <h2 class="h4 mb-0 text-gray-800">Danh sách sản phẩm</h2>
                 <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addProductModal">
                     <i class="fas fa-plus"></i> Thêm sản phẩm
                 </button>
             </div>
             <div class="row" id="productList">
                 </div>
-        </section>
+        </div>
 
-        <!-- BỔ SUNG: Khu vực Hàng đã bán -->
-        <section id="soldItems" class="mb-5">
-            <h2 class="fade-in">Đơn hàng đã bán</h2>
+        <!-- Khu vực Hàng đã bán -->
+        <div id="soldItems-section" class="section d-none fade-in">
+            <h2 class="h4 mb-4 text-gray-800">Đơn hàng đã bán</h2>
             <div class="card">
                 <div class="card-body">
                     <div class="table-responsive">
@@ -153,6 +164,7 @@
                                     <th>Sản phẩm</th>
                                     <th>Giá bán</th>
                                     <th>Người mua</th>
+                                    <th>Thông tin liên hệ</th>
                                     <th>Trạng thái thanh toán</th>
                                 </tr>
                             </thead>
@@ -161,11 +173,11 @@
                     </div>
                 </div>
             </div>
-        </section>
+        </div>
 
-        <section id="auctions" class="mb-5">
+        <div id="auctions-section" class="section d-none fade-in">
             <div class="d-flex justify-content-between align-items-center mb-4">
-                <h2 class="fade-in">Quản lý đấu giá</h2>
+                <h2 class="h4 mb-0 text-gray-800">Danh sách phiên đấu giá</h2>
                 <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#createAuctionModal">
                     <i class="fas fa-plus"></i> Tạo đấu giá
                 </button>
@@ -191,7 +203,7 @@
                     </div>
                 </div>
             </div>
-        </section>
+        </div>
     </div>
 
     <!-- Deposit Modal -->
@@ -233,7 +245,7 @@
                         </div>
                         <div class="mb-3">
                             <label class="form-label">Số điện thoại ví Momo</label>
-                            <input type="tel" class="form-control" id="momoPhoneNumber" placeholder="Nhập SĐT nhận tiền" required>
+                            <input type="tel" class="form-control" id="momoPhoneNumber" placeholder="Nhập SĐT nhận tiền" required pattern="^(0[3|5|7|8|9])+([0-9]{8})$" title="Vui lòng nhập đúng định dạng SĐT Việt Nam" oninput="this.value = this.value.replace(/[^0-9]/g, '')" maxlength="10">
                             <div class="form-text">Tiền sẽ được chuyển trực tiếp vào SĐT Momo này.</div>
                         </div>
                         <button type="submit" class="btn btn-primary w-100">Xác nhận rút tiền</button>
@@ -268,7 +280,7 @@
                             <textarea class="form-control" id="productDescription" rows="3"></textarea>
                         </div>
                         <div class="mb-3">
-                            <label for="productPrice" class="form-label">Giá (VND)</label>
+                            <label for="productPrice" class="form-label">Định Giá (VND)</label>
                             <input type="number" class="form-control" id="productPrice" min="0" step="1000" required>
                         </div>
                         <div class="mb-3">
@@ -354,46 +366,6 @@
                         </div>
 
                         <button type="submit" class="btn btn-primary w-100">Cập nhật sản phẩm</button>
-                    </form>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Edit Profile Modal -->
-    <div class="modal fade" id="editProfileModal" tabindex="-1">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Cập nhật hồ sơ</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <form id="editProfileForm">
-                        <div class="text-center mb-3">
-                            <img id="editProfilePreview" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iI2VlZSIvPjwvc3ZnPg==" class="rounded-circle border" width="100" height="100" style="object-fit: cover;">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Họ tên</label>
-                            <input type="text" class="form-control" id="editProfileName" required>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Email</label>
-                            <input type="email" class="form-control" id="editProfileEmail" readonly disabled style="background-color: #e9ecef;">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Mật khẩu mới</label>
-                            <input type="password" class="form-control" id="editProfilePassword" placeholder="Để trống nếu không đổi">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Xác nhận mật khẩu</label>
-                            <input type="password" class="form-control" id="editProfileConfirmPassword" placeholder="Nhập lại mật khẩu mới">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Ảnh đại diện</label>
-                            <input type="file" class="form-control" id="editProfileAvatar" accept="image/*">
-                        </div>
-                        <button type="submit" class="btn btn-primary w-100">Lưu thay đổi</button>
                     </form>
                 </div>
             </div>
@@ -554,6 +526,9 @@
         </div>
     </div>
 
+    <!-- Vùng chứa các Modal dùng chung -->
+    <div id="sharedModalContainer"></div>
+
     <footer class="bg-dark text-white py-4 mt-5">
         <div class="container text-center">
             <p>&copy; 2026 AuctionPro. Nguyễn Thái Duy.</p>
@@ -562,6 +537,8 @@
 
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@5.0.0/bundles/stomp.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
     <script src="/js/ui-helpers.js"></script>

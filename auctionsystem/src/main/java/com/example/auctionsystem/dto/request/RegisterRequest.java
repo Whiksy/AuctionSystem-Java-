@@ -2,6 +2,7 @@ package com.example.auctionsystem.dto.request;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -39,4 +40,17 @@ public class RegisterRequest {
     private String fullName;
     
     private String role;
+
+    // Bỏ @NotBlank, cập nhật Regex để cho phép chuỗi rỗng hoặc đúng định dạng SĐT
+    @Pattern(regexp = "^$|^(0[3|5|7|8|9])+([0-9]{8})$", message = "Số điện thoại không hợp lệ.")
+    private String phone;
+
+    @NotBlank(message = "Địa chỉ không được để trống")
+    @Size(max = 500, message = "Địa chỉ không được quá 500 ký tự")
+    private String address;
+
+    /**
+     * Dùng để nhận chuỗi Base64 từ frontend
+     */
+    private String avatar;
 }

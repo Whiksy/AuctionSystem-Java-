@@ -1,8 +1,6 @@
 package com.example.auctionsystem.repository;
 
 import com.example.auctionsystem.entity.UserRole;
-import com.example.auctionsystem.entity.User;
-import com.example.auctionsystem.entity.Role;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

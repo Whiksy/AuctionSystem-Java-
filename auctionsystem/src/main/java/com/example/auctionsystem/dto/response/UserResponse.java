@@ -31,7 +31,7 @@ public class UserResponse {
     private String city;
     private String country;
     private String bio;
-    private byte[] avatar;
+    private String avatarUrl;
     private BigDecimal rating;
     private Integer totalAuctionsWon;
     private Integer totalItemsSold;
@@ -39,4 +39,5 @@ public class UserResponse {
     private Boolean isActive;
     private Set<String> roles;
     private LocalDateTime createdAt;
+    private String googleId;
 }

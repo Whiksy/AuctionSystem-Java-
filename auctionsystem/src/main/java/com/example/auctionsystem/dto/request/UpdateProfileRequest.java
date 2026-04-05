@@ -8,8 +8,7 @@ public class UpdateProfileRequest {
     @Size(min = 2, max = 50, message = "Tên phải từ 2-50 ký tự")
     private String fullName;
 
-    private String phone;
-
+    @Size(max = 500, message = "Địa chỉ không được quá 500 ký tự")
     private String address;
 
     private String city;
@@ -17,4 +16,6 @@ public class UpdateProfileRequest {
     private String country;
 
     private String bio;
+
+    private String avatar;
 }

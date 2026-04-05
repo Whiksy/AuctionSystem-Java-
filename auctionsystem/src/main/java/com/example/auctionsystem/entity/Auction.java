@@ -97,9 +97,9 @@ public class Auction {
     protected void onCreate() {
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
-        status = AuctionStatus.ACTIVE;
-        totalBids = 0;
-        isAutomatic = false;
+        if (status == null) status = AuctionStatus.ACTIVE;
+        if (totalBids == null) totalBids = 0;
+        if (isAutomatic == null) isAutomatic = false;
     }
     
     @PreUpdate

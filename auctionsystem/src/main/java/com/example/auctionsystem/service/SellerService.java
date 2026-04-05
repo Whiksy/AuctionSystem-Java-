@@ -2,10 +2,12 @@ package com.example.auctionsystem.service;
 
 import com.example.auctionsystem.dto.response.AuctionResponse;
 import com.example.auctionsystem.dto.response.ProductResponse;
+import com.example.auctionsystem.dto.response.ProductImageResponse;
 import com.example.auctionsystem.dto.response.SoldItemResponse;
 import com.example.auctionsystem.entity.Auction;
 import com.example.auctionsystem.entity.ProductImage;
 import com.example.auctionsystem.entity.Product;
+import com.example.auctionsystem.entity.Payment;
 import com.example.auctionsystem.exception.ConflictException;
 import com.example.auctionsystem.exception.ForbiddenException;
 import com.example.auctionsystem.exception.NotFoundException;
@@ -25,6 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -53,10 +58,18 @@ public class SellerService {
         long completedAuctions = auctionRepository.countBySellerIdAndStatusIn(sellerId,
                 java.util.List.of(Auction.AuctionStatus.ENDED, Auction.AuctionStatus.PROCESSING));
 
+        // Tính tổng doanh thu từ các giao dịch nạp (bán hàng) thành công
+        List<Payment> payments = paymentRepository.findByUserId(sellerId);
+        java.math.BigDecimal totalRevenue = payments.stream()
+            .filter(p -> p.getType() == Payment.PaymentType.DEPOSIT && p.getStatus() == Payment.PaymentStatus.SUCCESS && p.getAuction() != null)
+            .map(Payment::getAmount)
+            .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+
         return Map.of(
                 "totalProducts", totalProducts,
                 "activeAuctions", activeAuctions,
-                "completedAuctions", completedAuctions
+                "completedAuctions", completedAuctions,
+                "totalRevenue", totalRevenue
         );
     }
 
@@ -69,7 +82,8 @@ public class SellerService {
 
     @Transactional(readOnly = true)
     public Page<AuctionResponse> getSellerAuctions(Integer sellerId, int page, int limit, String searchTerm) {
-        Pageable pageable = PageRequest.of(page, limit, Sort.by("createdAt").descending());
+        // Đồng bộ sắp xếp: Trạng thái ACTIVE lên đầu, sau đó ưu tiên các phiên sắp kết thúc
+        Pageable pageable = PageRequest.of(page, limit, Sort.by(Sort.Order.asc("status"), Sort.Order.asc("endDate")));
         Page<Auction> auctionPage = auctionRepository.findBySellerIdAndProductNameContaining(sellerId, searchTerm == null ? "" : searchTerm, pageable);
         // Cần một phương thức convert trong AuctionService
         return auctionPage.map(auction -> auctionService.convertToAuctionResponse(auction));
@@ -129,7 +143,7 @@ public class SellerService {
         activityRepository.save(activity);
 
         // Gửi thông báo WebSocket để giao diện cập nhật ngay lập tức
-        messagingTemplate.convertAndSend("/topic/auctions/" + auctionId, Map.of("status", "ENDED"));
+        messagingTemplate.convertAndSend("/topic/auctions", Map.of("id", auctionId, "status", "ENDED"));
         logger.info("Người bán {} đã kết thúc sớm phiên đấu giá {}", sellerId, auctionId);
     }
 
@@ -207,10 +221,30 @@ public class SellerService {
         com.example.auctionsystem.entity.Activity activity = new com.example.auctionsystem.entity.Activity(auction.getSeller(), "ITEM_DELIVERED", "AUCTION", auctionId, "Người bán xác nhận đã giao hàng thành công.");
         activityRepository.save(activity);
         logger.info("Đã ghi nhận hoạt động giao hàng thành công cho đấu giá {}", auctionId);
+
+        // Đóng lại vòng đời đấu giá và phát sóng Real-time
+        auction.setStatus(Auction.AuctionStatus.ENDED);
+        auctionRepository.save(auction);
+        messagingTemplate.convertAndSend("/topic/auctions", Map.of("id", auctionId, "status", "ENDED"));
     }
 
     private ProductResponse convertToProductResponse(Product product) {
-        // Logic chuyển đổi Product -> ProductResponse
+        // Đồng bộ logic lấy ảnh từ ProductService
+        List<ProductImageResponse> imageResponses = new ArrayList<>();
+        if (product.getImages() != null) {
+            imageResponses = product.getImages().stream()
+                    .map(image -> {
+                        String url;
+                        if ("url".equals(image.getImageMimeType())) {
+                            url = new String(image.getImage(), java.nio.charset.StandardCharsets.UTF_8);
+                        } else {
+                            String base64Image = Base64.getEncoder().encodeToString(image.getImage());
+                            url = "data:" + (image.getImageMimeType() != null ? image.getImageMimeType() : "image/jpeg") + ";base64," + base64Image;
+                        }
+                        return new ProductImageResponse(image.getId(), url, image.getIsPrimary());
+                    }).toList();
+        }
+
         return ProductResponse.builder()
                 .id(product.getId()).name(product.getName()).description(product.getDescription())
                 .categoryId(product.getCategory().getId()).categoryName(product.getCategory().getName())
@@ -218,11 +252,11 @@ public class SellerService {
                 .sku(product.getSku()).stock(product.getStock()).isActive(product.getIsActive())
                 .sellerId(product.getSeller().getId()).sellerName(product.getSeller().getFullName())
                 .sellerRating(product.getSeller().getRating()).createdAt(product.getCreatedAt())
+                .images(imageResponses)
                 .build();
     }
 
     private SoldItemResponse convertToSoldItemResponse(Auction auction) {
-        // Logic chuyển đổi Auction -> SoldItemResponse
         boolean isPaid = false;
         if (auction.getWinner() != null) {
             isPaid = paymentRepository.existsByAuctionIdAndUserIdAndStatus(auction.getId(), auction.getWinner().getId(), com.example.auctionsystem.entity.Payment.PaymentStatus.SUCCESS);
@@ -230,14 +264,38 @@ public class SellerService {
 
         boolean isDelivered = activityRepository.existsByActionAndTargetTypeAndTargetId("ITEM_DELIVERED", "AUCTION", auction.getId());
 
+        String imageUrl = null;
+        if (auction.getProduct().getImages() != null && !auction.getProduct().getImages().isEmpty()) {
+            ProductImage firstImage = auction.getProduct().getImages().stream()
+                    .filter(img -> img.getIsPrimary() != null && img.getIsPrimary())
+                    .findFirst()
+                    .orElse(auction.getProduct().getImages().get(0));
+            
+            if (firstImage.getImage() != null) {
+                if ("url".equals(firstImage.getImageMimeType())) {
+                    imageUrl = new String(firstImage.getImage(), java.nio.charset.StandardCharsets.UTF_8);
+                } else {
+                    String base64Image = Base64.getEncoder().encodeToString(firstImage.getImage());
+                    imageUrl = "data:" + (firstImage.getImageMimeType() != null ? firstImage.getImageMimeType() : "image/jpeg") + ";base64," + base64Image;
+                }
+            }
+        }
+
+        String buyerAvatarUrl = null;
+        if (auction.getWinner() != null && auction.getWinner().getAvatar() != null) {
+            buyerAvatarUrl = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(auction.getWinner().getAvatar());
+        }
+
         return new SoldItemResponse(
                 auction.getId(),
                 auction.getProduct().getName(),
-                auction.getProduct().getImages() != null ? auction.getProduct().getImages().stream().findFirst().map(ProductImage::getImage).orElse(null) : null,
-                auction.getCurrentPrice(),
+                imageUrl,
+                auction.getCurrentPrice(), // winning price is the final currentPrice
                 auction.getWinner() != null ? auction.getWinner().getFullName() : null,
                 auction.getWinner() != null ? auction.getWinner().getEmail() : null,
-                auction.getWinner() != null ? auction.getWinner().getAvatar() : null,
+                auction.getWinner() != null ? auction.getWinner().getPhone() : null,
+                auction.getWinner() != null ? auction.getWinner().getAddress() : null,
+                buyerAvatarUrl,
                 isPaid ? "SUCCESS" : "PENDING",
                 isDelivered
         );

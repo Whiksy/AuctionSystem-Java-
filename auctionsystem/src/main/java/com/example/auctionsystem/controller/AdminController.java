@@ -5,17 +5,13 @@ import com.example.auctionsystem.dto.response.*;
 import com.example.auctionsystem.service.AdminService;
 import com.example.auctionsystem.service.AuctionService;
 import com.example.auctionsystem.service.BiddingService;
-import com.example.auctionsystem.logger.LoggerFactory;
-import com.example.auctionsystem.logger.LoggerFactory.AppLogger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.validation.Valid;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -49,7 +45,6 @@ public class AdminController {
     private final AdminService adminService;
     private final AuctionService auctionService;
     private final BiddingService biddingService;
-    private final AppLogger logger = LoggerFactory.getLogger("AdminController");
 
     public AdminController(AdminService adminService, AuctionService auctionService, BiddingService biddingService) {
         this.adminService = adminService;
@@ -63,7 +58,7 @@ public class AdminController {
      */
     @GetMapping("/stats")
     public ResponseEntity<Map<String, Object>> getSystemStats() {
-        logger.info("Lấy thống kê hệ thống");
+        log.info("Lấy thống kê hệ thống");
         Map<String, Object> stats = adminService.getSystemStats();
         return ResponseEntity.ok(stats);
     }
@@ -76,7 +71,7 @@ public class AdminController {
     public ResponseEntity<Page<AdminUserResponse>> getAllUsers(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int limit) {
-        logger.info("Lấy danh sách người dùng");
+        log.info("Lấy danh sách người dùng");
         Page<AdminUserResponse> userPage = adminService.getAllUsersWithRoles(page, limit);
         return ResponseEntity.ok(userPage);
     }
@@ -88,7 +83,7 @@ public class AdminController {
     @PutMapping("/users/{id}/status")
     public ResponseEntity<Void> updateUserStatus(@PathVariable Integer id, 
                                                  @RequestParam Boolean isActive) {
-        logger.info("Cập nhật trạng thái người dùng", id);
+        log.info("Cập nhật trạng thái người dùng {}", id);
         adminService.updateUserStatus(id, isActive);
         return ResponseEntity.noContent().build();
     }
@@ -99,7 +94,7 @@ public class AdminController {
      */
     @PutMapping("/users/{id}/role")
     public ResponseEntity<Void> updateUserRole(@PathVariable Integer id, @Valid @RequestBody UpdateUserRoleRequest request) {
-        logger.info("Cập nhật vai trò cho người dùng", id);
+        log.info("Cập nhật vai trò cho người dùng {}", id);
         adminService.updateUserRole(id, request.getRole());
         return ResponseEntity.noContent().build();
     }
@@ -110,7 +105,7 @@ public class AdminController {
      */
     @DeleteMapping("/users/{id}")
     public ResponseEntity<Void> deleteUser(@PathVariable Integer id) {
-        logger.info("Xóa người dùng", id);
+        log.info("Xóa người dùng {}", id);
         adminService.deleteUser(id);
         return ResponseEntity.noContent().build();
     }
@@ -121,7 +116,7 @@ public class AdminController {
      */
     @GetMapping("/seller-requests")
     public ResponseEntity<List<SellerRequestResponse>> getSellerRequests() {
-        logger.info("Lấy danh sách yêu cầu làm người bán");
+        log.info("Lấy danh sách yêu cầu làm người bán");
         List<SellerRequestResponse> requests = adminService.getSellerRequests();
         return ResponseEntity.ok(requests);
     }
@@ -132,14 +127,14 @@ public class AdminController {
      */
     @PostMapping("/seller-requests/{id}/approve")
     public ResponseEntity<Void> approveSellerRequest(@PathVariable Integer id) {
-        logger.info("Chấp thuận yêu cầu làm người bán", id);
+        log.info("Chấp thuận yêu cầu làm người bán {}", id);
         adminService.processSellerRequest(id, true);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/seller-requests/{id}/reject")
     public ResponseEntity<Void> rejectSellerRequest(@PathVariable Integer id) {
-        logger.info("Từ chối yêu cầu làm người bán", id);
+        log.info("Từ chối yêu cầu làm người bán {}", id);
         adminService.processSellerRequest(id, false);
         return ResponseEntity.noContent().build();
     }
@@ -150,7 +145,7 @@ public class AdminController {
      */
     @GetMapping("/withdrawals")
     public ResponseEntity<List<WithdrawalRequestResponse>> getPendingWithdrawals() {
-        logger.info("Lấy danh sách yêu cầu rút tiền đang chờ");
+        log.info("Lấy danh sách yêu cầu rút tiền đang chờ");
         List<WithdrawalRequestResponse> requests = adminService.getPendingWithdrawals();
         return ResponseEntity.ok(requests);
     }
@@ -161,7 +156,7 @@ public class AdminController {
      */
     @PostMapping("/withdrawals/{id}/process")
     public ResponseEntity<Void> processWithdrawal(@PathVariable Integer id, @RequestParam boolean approve) {
-        logger.info("Xử lý yêu cầu rút tiền {} với hành động: {}", id, approve ? "APPROVE" : "REJECT");
+        log.info("Xử lý yêu cầu rút tiền {} với hành động: {}", id, approve ? "APPROVE" : "REJECT");
         adminService.processWithdrawal(id, approve);
         return ResponseEntity.noContent().build();
     }
@@ -174,7 +169,7 @@ public class AdminController {
     public ResponseEntity<Page<AdminProductResponse>> getAllProducts(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int limit) {
-        logger.info("Admin lấy toàn bộ sản phẩm");
+        log.info("Admin lấy toàn bộ sản phẩm");
         Page<AdminProductResponse> products = adminService.getAllProductsForAdmin(page, limit);
         return ResponseEntity.ok(products);
     }
@@ -185,7 +180,7 @@ public class AdminController {
      */
     @DeleteMapping("/products/{id}")
     public ResponseEntity<Void> deleteProductByAdmin(@PathVariable Integer id) {
-        logger.info("Admin xóa sản phẩm", id);
+        log.info("Admin xóa sản phẩm {}", id);
         adminService.deleteProductByAdmin(id);
         return ResponseEntity.noContent().build();
     }
@@ -199,7 +194,7 @@ public class AdminController {
             @RequestParam(required = false, name = "q") String searchTerm,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int limit) {
-        logger.info("Admin lấy toàn bộ phiên đấu giá với từ khóa: {}", searchTerm);
+        log.info("Admin lấy toàn bộ phiên đấu giá với từ khóa: {}", searchTerm);
         Page<AuctionResponse> auctions = adminService.getAllAuctionsForAdmin(searchTerm, page, limit);
         return ResponseEntity.ok(auctions);
     }
@@ -210,10 +205,10 @@ public class AdminController {
      */
     @GetMapping("/auctions/{id}")
     public ResponseEntity<Map<String, Object>> getAuctionDetails(@PathVariable Integer id) {
-        logger.info("Admin lấy chi tiết phiên đấu giá {}", id);
+        log.info("Admin lấy chi tiết phiên đấu giá {}", id);
         AuctionResponse auction = auctionService.getAuctionById(id);
         List<BidResponse> bids = biddingService.getBidsByAuction(id);
-        Map<String, Object> result = new HashMap<>();
+        Map<String, Object> result = new java.util.HashMap<>();
         result.put("auction", auction);
         result.put("bids", bids);
         return ResponseEntity.ok(result);
@@ -225,7 +220,7 @@ public class AdminController {
      */
     @PostMapping("/auctions/{id}/end")
     public ResponseEntity<Void> endAuctionByAdmin(@PathVariable Integer id) {
-        logger.info("Admin yêu cầu kết thúc phiên đấu giá {}", id);
+        log.info("Admin yêu cầu kết thúc phiên đấu giá {}", id);
         adminService.endAuctionByAdmin(id);
         return ResponseEntity.noContent().build();
     }

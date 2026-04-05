@@ -26,8 +26,10 @@ public class BidResponse {
     private Integer auctionId;
     private Integer bidderId;
     private String bidderName;
+    private String productName;
     private BigDecimal amount;
     private Boolean isAutomatic;
     private LocalDateTime bidTime;
     private String ipAddress;
+    private String auctionStatus; // BỔ SUNG: Trạng thái của phiên đấu giá
 }

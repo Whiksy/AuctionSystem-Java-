@@ -33,7 +33,6 @@ public class CreateAuctionRequest {
     private BigDecimal reservePrice;
     
     @NotNull(message = "Ngày bắt đầu không được để trống")
-    @Future(message = "Ngày bắt đầu phải trong tương lai")
     private LocalDateTime startDate;
     
     @NotNull(message = "Ngày kết thúc không được để trống")

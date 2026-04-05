@@ -5,6 +5,9 @@ import com.example.auctionsystem.dto.response.AuctionResponse;
 import com.example.auctionsystem.entity.Auction;
 import com.example.auctionsystem.exception.ConflictException;
 import com.example.auctionsystem.entity.Product;
+import com.example.auctionsystem.entity.Payment;
+import com.example.auctionsystem.repository.ActivityRepository;
+import com.example.auctionsystem.repository.PaymentRepository;
 import com.example.auctionsystem.exception.NotFoundException;
 import com.example.auctionsystem.exception.ForbiddenException;
 import com.example.auctionsystem.exception.ValidationException;
@@ -14,7 +17,6 @@ import com.example.auctionsystem.logger.LoggerFactory;
 import com.example.auctionsystem.logger.LoggerFactory.AppLogger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -24,6 +26,7 @@ import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 
 /**
@@ -45,12 +48,18 @@ public class AuctionService {
     
     private final AuctionRepository auctionRepository;
     private final ProductRepository productRepository;
+    private final PaymentRepository paymentRepository;
+    private final ActivityRepository activityRepository;
     private final AppLogger logger = LoggerFactory.getLogger("AuctionService");
     
     public AuctionService(AuctionRepository auctionRepository,
-                         ProductRepository productRepository) {
+                         ProductRepository productRepository,
+                         PaymentRepository paymentRepository,
+                         ActivityRepository activityRepository) {
         this.auctionRepository = auctionRepository;
         this.productRepository = productRepository;
+        this.paymentRepository = paymentRepository;
+        this.activityRepository = activityRepository;
     }
     
     /**
@@ -148,21 +157,34 @@ public class AuctionService {
     public Page<AuctionResponse> searchAuctions(String query, BigDecimal minPrice, BigDecimal maxPrice, Integer categoryId, String status, Pageable pageable) {
         logger.info("Searching auctions with criteria");
 
+        // Bổ sung: Đảm bảo luôn sắp xếp trạng thái ACTIVE lên đầu nếu REST Controller không truyền sort
+        Pageable effectivePageable = pageable;
+        if (pageable.getSort() == null || pageable.getSort().isUnsorted()) {
+            effectivePageable = org.springframework.data.domain.PageRequest.of(
+                pageable.getPageNumber(),
+                pageable.getPageSize(),
+                org.springframework.data.domain.Sort.by(
+                    org.springframework.data.domain.Sort.Order.asc("status"), 
+                    org.springframework.data.domain.Sort.Order.asc("endDate")
+                )
+            );
+        }
+
         Specification<Auction> spec = (root, criteriaQuery, criteriaBuilder) -> {
             List<Predicate> predicates = new ArrayList<>();
 
-            // Lọc theo trạng thái (mặc định là ACTIVE)
+            // Lọc theo trạng thái
             if (status != null && !status.isEmpty()) {
-                try {
-                    Auction.AuctionStatus auctionStatus = Auction.AuctionStatus.valueOf(status.toUpperCase());
-                    predicates.add(criteriaBuilder.equal(root.get("status"), auctionStatus));
-                } catch (IllegalArgumentException e) {
-                    // Nếu status không hợp lệ, không lọc theo status
-                    logger.warn("Trạng thái đấu giá không hợp lệ, bỏ qua bộ lọc trạng thái: {}", status);
+                if (!"ALL".equalsIgnoreCase(status)) { // Nếu không phải là "ALL" thì mới lọc
+                    try {
+                        Auction.AuctionStatus auctionStatus = Auction.AuctionStatus.valueOf(status.toUpperCase());
+                        predicates.add(criteriaBuilder.equal(root.get("status"), auctionStatus));
+                    } catch (IllegalArgumentException e) {
+                        logger.warn("Trạng thái đấu giá không hợp lệ, bỏ qua bộ lọc trạng thái: {}", status);
+                    }
                 }
-            } else if (status == null) { // Nếu status là null, không lọc theo status
-                // không thêm predicate
-            } else { // Mặc định là ACTIVE nếu status là chuỗi rỗng hoặc không được cung cấp
+                // Nếu status là "ALL", không làm gì cả, tức là lấy tất cả.
+            } else { // Nếu không có tham số status, mặc định chỉ lấy ACTIVE
                 predicates.add(criteriaBuilder.equal(root.get("status"), Auction.AuctionStatus.ACTIVE));
             }
 
@@ -189,7 +211,7 @@ public class AuctionService {
             return criteriaBuilder.and(predicates.toArray(new Predicate[0]));
         };
 
-        Page<Auction> auctionPage = auctionRepository.findAll(spec, pageable);
+        Page<Auction> auctionPage = auctionRepository.findAll(spec, effectivePageable);
         return auctionPage.map(this::convertToAuctionResponse);
     }
 
@@ -219,16 +241,94 @@ public class AuctionService {
     }
 
     /**
+     * Đăng lại một phiên đấu giá đã kết thúc (mặc định 7 ngày)
+     */
+    @Transactional
+    public AuctionResponse relistAuction(Integer auctionId, Integer sellerId) {
+        Auction oldAuction = auctionRepository.findById(auctionId)
+                .orElseThrow(() -> new NotFoundException("Không tìm thấy phiên đấu giá", "Auction"));
+
+        if (!oldAuction.getSeller().getId().equals(sellerId)) {
+            throw new ForbiddenException("Bạn không có quyền đăng lại phiên đấu giá này.", "Auction");
+        }
+
+        if (oldAuction.getStatus() == Auction.AuctionStatus.ACTIVE) {
+            throw new ValidationException("Không thể đăng lại phiên đấu giá đang hoạt động.", "Auction");
+        }
+
+        if (oldAuction.getProduct().getStock() <= 0) {
+            throw new ValidationException("Sản phẩm đã hết hàng, không thể đăng lại.", "Auction");
+        }
+
+        Auction newAuction = Auction.builder()
+                .product(oldAuction.getProduct())
+                .seller(oldAuction.getSeller())
+                .startingPrice(oldAuction.getStartingPrice())
+                .currentPrice(oldAuction.getStartingPrice())
+                .startDate(LocalDateTime.now().plusMinutes(5))
+                .endDate(LocalDateTime.now().plusDays(7))
+                .reservePrice(oldAuction.getReservePrice())
+                .minBidIncrement(oldAuction.getMinBidIncrement())
+                .isAutomatic(false)
+                .status(Auction.AuctionStatus.ACTIVE)
+                .build();
+
+        Auction saved = auctionRepository.save(newAuction);
+        logger.info("Đã đăng lại phiên đấu giá {} thành phiên mới {}", auctionId, saved.getId());
+        return convertToAuctionResponse(saved);
+    }
+
+    /**
      * Chuyển Auction entity thành AuctionResponse DTO
      */
     public AuctionResponse convertToAuctionResponse(Auction auction) {
         LocalDateTime now = LocalDateTime.now();
         long remainingSeconds = java.time.temporal.ChronoUnit.SECONDS.between(now, auction.getEndDate());
         
+        // FIX REALTIME: Nếu đã hết giờ mà DB vẫn đang ACTIVE (chờ Scheduler xử lý), ép hiển thị là PROCESSING
+        String displayStatus = auction.getStatus().toString();
+        if (auction.getStatus() == Auction.AuctionStatus.ACTIVE && remainingSeconds <= 0) {
+            displayStatus = "PROCESSING";
+        }
+
+        // Tính toán trạng thái thanh toán để đồng bộ giao diện người mua
+        String paymentStatus = "PENDING";
+        if (auction.getWinner() != null) {
+            boolean isPaid = paymentRepository.existsByAuctionIdAndUserIdAndStatus(
+                auction.getId(), auction.getWinner().getId(), Payment.PaymentStatus.SUCCESS);
+            
+            if (isPaid) {
+                paymentStatus = "SUCCESS";
+                // Nếu đã giao hàng, ép trạng thái hiển thị thành ENDED
+                boolean isDelivered = activityRepository.existsByActionAndTargetTypeAndTargetId("ITEM_DELIVERED", "AUCTION", auction.getId());
+                if (isDelivered) {
+                    displayStatus = "ENDED";
+                } else {
+                    displayStatus = "PROCESSING";
+                }
+            } else {
+                paymentStatus = (auction.getStatus() == Auction.AuctionStatus.ENDED) ? "FAILED" : "PENDING";
+            }
+        }
+
+        List<String> imageUrls = new ArrayList<>();
+        if (auction.getProduct().getImages() != null) {
+            imageUrls = auction.getProduct().getImages().stream()
+                    .filter(img -> img.getImage() != null)
+                    .map(img -> {
+                        if ("url".equals(img.getImageMimeType())) {
+                            return new String(img.getImage(), java.nio.charset.StandardCharsets.UTF_8);
+                        }
+                        return "data:" + img.getImageMimeType() + ";base64," + Base64.getEncoder().encodeToString(img.getImage());
+                    })
+                    .toList();
+        }
+
         return AuctionResponse.builder()
             .id(auction.getId())
             .productId(auction.getProduct().getId())
             .productName(auction.getProduct().getName())
+            .productDescription(auction.getProduct().getDescription())
             .sellerId(auction.getSeller().getId())
             .sellerName(auction.getSeller().getFullName())
             .startingPrice(auction.getStartingPrice())
@@ -236,14 +336,18 @@ public class AuctionService {
             .highestBidderId(auction.getHighestBidder() != null ? auction.getHighestBidder().getId() : null)
             .highestBidderName(auction.getHighestBidder() != null ? auction.getHighestBidder().getFullName() : null)
             .reservePrice(auction.getReservePrice())
+            .minBidIncrement(auction.getMinBidIncrement())
             .startDate(auction.getStartDate())
             .endDate(auction.getEndDate())
-            .status(auction.getStatus().toString())
+            .status(displayStatus)
             .totalBids(auction.getTotalBids())
             .winnerId(auction.getWinner() != null ? auction.getWinner().getId() : null)
+            .winnerName(auction.getWinner() != null ? auction.getWinner().getFullName() : null)
             .remainingTimeInSeconds(remainingSeconds > 0 ? remainingSeconds : 0)
             .isOngoing(auction.getStatus() == Auction.AuctionStatus.ACTIVE && remainingSeconds > 0)
             .createdAt(auction.getCreatedAt())
+            .imageUrls(imageUrls)
+            .paymentStatus(paymentStatus)
             .build();
     }
 }

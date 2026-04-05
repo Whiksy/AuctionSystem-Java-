@@ -78,6 +78,17 @@ public class PaymentController {
     }
     
     /**
+     * Lấy trạng thái thanh toán theo transactionId
+     * GET /api/payments/status/{transactionId}
+     */
+    @GetMapping("/status/{transactionId}")
+    public ResponseEntity<PaymentResponse> getPaymentStatus(@PathVariable String transactionId) {
+        logger.info("Lấy trạng thái thanh toán theo transactionId", transactionId);
+        PaymentResponse payment = paymentService.getPaymentByTransactionId(transactionId);
+        return ResponseEntity.ok(payment);
+    }
+
+    /**
      * Xử lý callback IPN (Instant Payment Notification) từ MoMo
      * POST /api/payments/ipn
      */

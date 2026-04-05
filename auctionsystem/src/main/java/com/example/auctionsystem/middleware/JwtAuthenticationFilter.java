@@ -1,7 +1,8 @@
 package com.example.auctionsystem.middleware;
 
 import com.example.auctionsystem.security.JwtTokenProvider;
-import com.example.auctionsystem.security.CustomUserDetailsService;
+import com.example.auctionsystem.service.CustomUserDetailsService;
+
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;

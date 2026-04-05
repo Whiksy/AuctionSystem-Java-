@@ -1,0 +1,235 @@
+<!-- 
+    File: shared-profile-modal.html
+    Mục đích: Chứa toàn bộ các Modal liên quan đến quản lý hồ sơ người dùng.
+    File này sẽ được load động bằng JavaScript vào các trang admin.html, seller.html, user.html
+    để tuân thủ nguyên tắc DRY (Don't Repeat Yourself).
+-->
+
+<!-- 1. Modal Cập nhật thông tin cơ bản -->
+<div class="modal fade" id="editProfileModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-light">
+                <h5 class="modal-title"><i class="fas fa-user-edit text-primary me-2"></i> Cập nhật hồ sơ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editProfileForm">
+                    <div class="text-center mb-4">
+                        <img id="editProfilePreview" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iI2VlZSIvPjwvc3ZnPg==" class="rounded-circle border" width="100" height="100" style="object-fit: cover;">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-muted small fw-bold">Họ và tên</label>
+                        <input type="text" class="form-control" id="editProfileName" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-muted small fw-bold">Số điện thoại <span class="text-danger">*</span></label>
+                        <div class="input-group">
+                            <input type="text" class="form-control" id="editProfilePhone" readonly placeholder="Chưa cập nhật" style="background-color: #e9ecef;">
+                            <button class="btn btn-outline-primary" type="button" data-bs-toggle="modal" data-bs-target="#changePhoneModal" onclick="bootstrap.Modal.getOrCreateInstance(document.getElementById('editProfileModal')).hide()">Cập nhật</button>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-muted small fw-bold">Địa chỉ nhận hàng <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="editProfileAddress" placeholder="Vui lòng nhập chi tiết địa chỉ nhận hàng" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-muted small fw-bold">Tiểu sử</label>
+                        <textarea class="form-control" id="editProfileBio" rows="2"></textarea>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label text-muted small fw-bold">Thành phố</label>
+                            <input type="text" class="form-control" id="editProfileCity">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label text-muted small fw-bold">Quốc gia</label>
+                            <input type="text" class="form-control" id="editProfileCountry">
+                        </div>
+                    </div>
+                <div class="mb-3">
+                    <label class="form-label text-muted small fw-bold">Liên kết mạng xã hội</label>
+                    <div class="d-flex align-items-center p-2 border rounded bg-light">
+                        <i class="fab fa-google fs-4 text-danger me-3"></i>
+                        <div class="flex-grow-1">
+                            <div class="fw-bold mb-0">Google</div>
+                            <small class="text-muted" id="googleLinkStatus">Đang kiểm tra...</small>
+                        </div>
+                        <div id="googleLinkAction"></div>
+                    </div>
+                </div>
+                    <div class="mb-3">
+                        <label class="form-label text-muted small fw-bold">Ảnh đại diện mới</label>
+                        <input type="file" class="form-control" id="editProfileAvatar" accept="image/*">
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Lưu thay đổi</button>
+                </form>
+                <hr>
+                <div class="d-grid gap-2">
+                     <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#changeEmailModal" onclick="bootstrap.Modal.getOrCreateInstance(document.getElementById('editProfileModal')).hide()">
+                        <i class="fas fa-envelope me-2"></i>Đổi địa chỉ Email
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#changePhoneModal" onclick="bootstrap.Modal.getOrCreateInstance(document.getElementById('editProfileModal')).hide()">
+                        <i class="fas fa-phone me-2"></i>Đổi số điện thoại
+                    </button>
+                    <button class="btn btn-outline-warning btn-sm" data-bs-toggle="modal" data-bs-target="#changePasswordModal" onclick="bootstrap.Modal.getOrCreateInstance(document.getElementById('editProfileModal')).hide()">
+                        <i class="fas fa-key me-2"></i>Đổi mật khẩu
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 2. Modal Đổi Mật Khẩu -->
+<div class="modal fade" id="changePasswordModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-light">
+                <h5 class="modal-title"><i class="fas fa-lock text-warning me-2"></i> Đổi mật khẩu</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="changePasswordForm">
+                    <div class="mb-3">
+                        <label class="form-label text-muted small fw-bold">Mật khẩu hiện tại</label>
+                        <input type="password" class="form-control" id="oldPassword" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-muted small fw-bold">Mật khẩu mới</label>
+                        <input type="password" class="form-control" id="newPassword" required minlength="6">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-muted small fw-bold">Xác nhận mật khẩu mới</label>
+                        <input type="password" class="form-control" id="confirmNewPassword" required minlength="6">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-muted small fw-bold">Mã xác thực (OTP)</label>
+                        <div class="input-group">
+                            <input type="text" class="form-control" id="passwordOtp" placeholder="6 chữ số" required maxlength="6" pattern="\d{6}" title="Mã OTP phải gồm đúng 6 chữ số (0-9)">
+                            <button class="btn btn-outline-secondary" type="button" id="btnGetPasswordOtp">Lấy mã</button>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-warning w-100 fw-bold">Xác nhận đổi mật khẩu</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 3. Modal Đổi Số Điện Thoại -->
+<div class="modal fade" id="changePhoneModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Đổi số điện thoại</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="changePhoneForm">
+                    <div class="mb-3">
+                        <label class="form-label">Số điện thoại mới</label>
+                        <input type="tel" class="form-control" id="newPhoneNumber" placeholder="Nhập SĐT mới (10 số)" required pattern="^(0[3|5|7|8|9])+([0-9]{8})$" title="Vui lòng nhập đúng định dạng số điện thoại Việt Nam (VD: 0912345678)" oninput="this.value = this.value.replace(/[^0-9]/g, '')" maxlength="10">
+                        <div class="form-text">Một mã OTP sẽ được gửi đến email của bạn để xác nhận.</div>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Gửi mã xác thực</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 4. Modal Đổi Email -->
+<div class="modal fade" id="changeEmailModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Đổi địa chỉ Email</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="changeEmailForm">
+                    <div class="mb-3">
+                        <label class="form-label">Email mới</label>
+                        <input type="email" class="form-control" id="newEmailAddress" placeholder="Nhập email mới" required>
+                        <div class="form-text">Một mã OTP sẽ được gửi đến địa chỉ email <strong>MỚI</strong> này để xác thực.</div>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Gửi mã xác thực</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 5. Modal Nhập OTP chung -->
+<div class="modal fade" id="otpProfileChangeModal" tabindex="-1" data-bs-backdrop="static">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Xác thực thay đổi</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>Vui lòng nhập mã OTP gồm 6 chữ số đã được gửi đến email của bạn.</p>
+                <form id="otpProfileChangeForm">
+                    <input type="hidden" id="otpActionType">
+                    <div class="mb-3">
+                        <input type="text" class="form-control text-center fs-4" id="otpCode" placeholder="_ _ _ _ _ _" required maxlength="6" pattern="\d{6}" title="Mã OTP phải gồm đúng 6 chữ số">
+                    </div>
+                    <button type="submit" class="btn btn-success w-100">Xác nhận thay đổi</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 6. Modal OTP cho đăng ký -->
+<div class="modal fade" id="otpVerificationModal" tabindex="-1" data-bs-backdrop="static">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Xác thực tài khoản</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>Một mã OTP đã được gửi đến email của bạn. Vui lòng nhập để hoàn tất đăng ký.</p>
+                <form id="otpVerificationForm">
+                    <div class="mb-3">
+                        <label class="form-label">Email</label>
+                        <input type="email" class="form-control" id="otpEmail" readonly>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Mã OTP</label>
+                        <input type="text" class="form-control" id="otpRegCode" placeholder="Nhập 6 chữ số" required maxlength="6" pattern="\d{6}" title="Mã OTP phải gồm đúng 6 chữ số">
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <button type="button" id="btnResendRegOtp" class="btn btn-outline-secondary">Gửi lại mã</button>
+                        <button type="submit" class="btn btn-primary">Xác nhận</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 7. Modal Nhập Mã Khuyến Mãi -->
+<div class="modal fade" id="promoCodeModal" tabindex="-1">
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-warning">
+                <h5 class="modal-title fw-bold text-dark"><i class="fas fa-gift me-2"></i>Mã Khuyến Mãi</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <form id="promoCodeForm">
+                    <div class="mb-3 text-center">
+                        <label class="form-label text-muted small fw-bold">Nhập mã ưu đãi của bạn</label>
+                        <input type="text" class="form-control form-control-lg text-center fw-bold" id="promoCodeInput" placeholder="VD: WELCOME100K" required style="text-transform: uppercase; letter-spacing: 2px;">
+                        <div class="form-text mt-2">Phần thưởng sẽ được cộng trực tiếp vào Số dư ví của bạn. Mỗi mã chỉ dùng 1 lần/tài khoản.</div>
+                    </div>
+                    <button type="submit" class="btn btn-warning w-100 fw-bold shadow-sm">Áp dụng mã</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>

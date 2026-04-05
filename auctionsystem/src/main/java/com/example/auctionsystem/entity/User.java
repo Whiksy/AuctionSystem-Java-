@@ -4,7 +4,9 @@ import jakarta.persistence.*;
 import lombok.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Đơn vị Entity: Người Dùng
@@ -22,7 +24,8 @@ import java.util.Set;
 @Table(name = "users", indexes = {
     @Index(name = "idx_user_email", columnList = "email", unique = true),
     @Index(name = "idx_user_active", columnList = "is_active"),
-    @Index(name = "idx_user_created", columnList = "created_at")
+    @Index(name = "idx_user_created", columnList = "created_at"),
+    @Index(name = "idx_user_phone", columnList = "phone", unique = true)
 })
 @Getter
 @Setter
@@ -42,13 +45,13 @@ public class User {
     @Column(name = "password_hash", length = 255)
     private String passwordHash;
     
-    @Column(name = "full_name", length = 255)
+    @Column(name = "full_name", nullable = false, length = 255)
     private String fullName;
     
     @Column(name = "avatar", columnDefinition = "LONGBLOB")
     private byte[] avatar;
     
-    @Column(name = "phone", length = 20)
+    @Column(name = "phone", unique = true, length = 20)
     private String phone;
     
     @Column(name = "address", length = 500)
@@ -81,6 +84,18 @@ public class User {
     @Column(name = "is_active")
     private Boolean isActive;
     
+    @Column(name = "otp_code", length = 10)
+    private String otpCode;
+
+    @Column(name = "otp_expiry")
+    private LocalDateTime otpExpiry;
+
+    @Column(name = "pending_email", length = 255)
+    private String pendingEmail;
+    
+    @Column(name = "pending_phone", length = 20)
+    private String pendingPhone;
+    
     @Column(name = "google_id", unique = true, length = 255)
     private String googleId;
     
@@ -93,23 +108,46 @@ public class User {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
     
-    @ManyToMany(fetch = FetchType.EAGER)
-    @JoinTable(
-        name = "user_roles",
-        joinColumns = @JoinColumn(name = "user_id"),
-        inverseJoinColumns = @JoinColumn(name = "role_id")
-    )
-    private Set<Role> roles;
-    
+    @Builder.Default
+    @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, fetch = FetchType.EAGER, orphanRemoval = true)
+    private Set<UserRole> userRoles = new HashSet<>();
+
+    @Transient
+    public Set<Role> getRoles() {
+        if (userRoles == null) return new HashSet<>();
+        return userRoles.stream().map(UserRole::getRole).collect(Collectors.toSet());
+    }
+
+    public void addRole(Role role) {
+        if (this.userRoles == null) {
+            this.userRoles = new HashSet<>();
+        }
+        if (this.userRoles.stream().noneMatch(ur -> ur.getRole().getName().equals(role.getName()))) {
+            UserRole userRole = UserRole.builder().user(this).role(role).build();
+            this.userRoles.add(userRole);
+        }
+    }
+
+    public void setRoles(java.util.Set<Role> roles) {
+        if (this.userRoles != null) {
+            this.userRoles.clear();
+        } else {
+            this.userRoles = new java.util.HashSet<>();
+        }
+        if (roles != null) {
+            roles.forEach(role -> this.userRoles.add(UserRole.builder().user(this).role(role).build()));
+        }
+    }
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
-        isActive = true;
-        isVerified = false;
-        rating = BigDecimal.valueOf(5.00);
-        totalAuctionsWon = 0;
-        totalItemsSold = 0;
+        if (isActive == null) isActive = true;
+        if (isVerified == null) isVerified = false;
+        if (rating == null) rating = BigDecimal.valueOf(5.00);
+        if (totalAuctionsWon == null) totalAuctionsWon = 0;
+        if (totalItemsSold == null) totalItemsSold = 0;
     }
     
     @PreUpdate

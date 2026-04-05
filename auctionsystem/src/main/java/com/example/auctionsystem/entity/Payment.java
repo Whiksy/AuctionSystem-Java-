@@ -80,7 +80,9 @@ public class Payment {
     protected void onCreate() {
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
-        status = PaymentStatus.PENDING;
+        if (status == null) {
+            status = PaymentStatus.PENDING;
+        }
     }
     
     @PreUpdate

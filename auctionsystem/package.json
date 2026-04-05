@@ -1,0 +1,13 @@
+{
+  "name": "auctionsystem-cypress",
+  "version": "1.0.0",
+  "description": "Kịch bản Test Cypress cho Auction System",
+  "scripts": {
+    "cypress:open": "cypress open",
+    "test:func": "cypress run --spec \"cypress/**/auth_and_home.cy.js\"",
+    "test:load": "cypress run --spec \"cypress/**/api_stress.cy.js\""
+  },
+  "devDependencies": {
+    "cypress": "^15.13.0"
+  }
+}

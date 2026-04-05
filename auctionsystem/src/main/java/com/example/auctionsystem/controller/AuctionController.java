@@ -2,9 +2,7 @@ package com.example.auctionsystem.controller;
 
 import com.example.auctionsystem.dto.request.CreateAuctionRequest;
 import com.example.auctionsystem.dto.response.AuctionResponse;
-import com.example.auctionsystem.dto.response.BidResponse;
 import com.example.auctionsystem.service.AuctionService;
-import com.example.auctionsystem.service.BiddingService;
 
 import jakarta.validation.Valid;
 
@@ -13,6 +11,7 @@ import com.example.auctionsystem.logger.LoggerFactory;
 import com.example.auctionsystem.logger.LoggerFactory.AppLogger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.data.domain.Page;
@@ -21,6 +20,8 @@ import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 
 /**
  * API Điều Khiển Đấu Giá (Auction Controller)
@@ -41,14 +42,14 @@ import java.util.List;
 public class AuctionController {
     
     private final AuctionService auctionService;
-    private final BiddingService biddingService;
     private final SecurityUtils securityUtils;
+    private final SimpMessagingTemplate messagingTemplate;
     private final AppLogger logger = LoggerFactory.getLogger("AuctionController");
     
-    public AuctionController(AuctionService auctionService, BiddingService biddingService, SecurityUtils securityUtils) {
+    public AuctionController(AuctionService auctionService, SecurityUtils securityUtils, SimpMessagingTemplate messagingTemplate) {
         this.auctionService = auctionService;
-        this.biddingService = biddingService;
         this.securityUtils = securityUtils;
+        this.messagingTemplate = messagingTemplate;
     }
     
     /**
@@ -94,6 +95,14 @@ public class AuctionController {
         
         logger.info("Tạo phiên đấu giá mới");
         AuctionResponse auction = auctionService.createAuction(request, sellerId);
+
+        // Gửi thông báo WebSocket tới tất cả client với payload có cấu trúc
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("type", "NEW_AUCTION");
+        payload.put("data", auction);
+        logger.info("Gửi WebSocket NEW_AUCTION: {}", payload);
+        messagingTemplate.convertAndSend("/topic/auctions", payload);
+
         return ResponseEntity.status(HttpStatus.CREATED).body(auction);
     }
 
@@ -125,7 +134,7 @@ public class AuctionController {
         Pageable pageable = PageRequest.of(page, limit);
         // Mặc định chỉ tìm các phiên đang ACTIVE nếu không có status được cung cấp, để khớp với logic cũ của frontend
         String searchStatus = (status == null || status.isEmpty()) ? "ACTIVE" : status;
-        Page<AuctionResponse> auctions = auctionService.searchAuctions(query, minPrice, maxPrice, categoryId, searchStatus, pageable);
-        return ResponseEntity.ok(auctions);
+        Page<AuctionResponse> auctionPage = auctionService.searchAuctions(query, minPrice, maxPrice, categoryId, searchStatus, pageable);
+        return ResponseEntity.ok(auctionPage);
     }
 }

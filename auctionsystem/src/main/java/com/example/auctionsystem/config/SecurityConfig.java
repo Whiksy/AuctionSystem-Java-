@@ -19,7 +19,9 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import java.util.Arrays;
 import com.example.auctionsystem.middleware.JwtAuthenticationFilter;
-import com.example.auctionsystem.security.CustomUserDetailsService;
+import com.example.auctionsystem.service.CustomUserDetailsService;
+import com.example.auctionsystem.service.OAuth2LoginService;
+import com.example.auctionsystem.security.OAuth2AuthenticationSuccessHandler;
 
 /**
  * Cấu Hình Spring Security
@@ -45,11 +47,17 @@ public class SecurityConfig {
     
     private final CustomUserDetailsService customUserDetailsService;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final OAuth2LoginService oAuth2LoginService;
+    private final OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler;
     
     public SecurityConfig(CustomUserDetailsService customUserDetailsService,
-                         JwtAuthenticationFilter jwtAuthenticationFilter) {
+                         JwtAuthenticationFilter jwtAuthenticationFilter,
+                         OAuth2LoginService oAuth2LoginService,
+                         OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler) {
         this.customUserDetailsService = customUserDetailsService;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.oAuth2LoginService = oAuth2LoginService;
+        this.oAuth2AuthenticationSuccessHandler = oAuth2AuthenticationSuccessHandler;
     }
     
     /**
@@ -85,9 +93,9 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(Arrays.asList("http://localhost:3000", "http://127.0.0.1:3000"));
+        configuration.setAllowedOriginPatterns(Arrays.asList("*"));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
-        configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Requested-With", "Accept"));
+        configuration.setAllowedHeaders(Arrays.asList("*"));
         configuration.setAllowCredentials(true); // Cho phép gửi Cookie/Token
         configuration.setMaxAge(3600L); // Cache pre-flight request trong 1 giờ
         
@@ -110,15 +118,37 @@ public class SecurityConfig {
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            
+            // KÍCH HOẠT OAUTH2 (GOOGLE LOGIN)
+            .oauth2Login(oauth2 -> oauth2
+                .userInfoEndpoint(userInfo -> userInfo
+                    .userService(oAuth2LoginService)
+                )
+                .successHandler(oAuth2AuthenticationSuccessHandler)
+            )
+            
             .authorizeHttpRequests(authz -> authz
                 // Public endpoints - không cần authentication
                 .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/categories", "/api/products", "/api/auctions", "/api/auctions/search", "/api/auctions/{id}").permitAll()
+                // MỞ QUYỀN PUBLIC CHO LUỒNG OTP VÀ RESET MẬT KHẨU
+                .requestMatchers(HttpMethod.POST, "/api/auth/verify-registration", "/api/auth/resend-otp").permitAll()
+                .requestMatchers(HttpMethod.GET,
+                        "/api/auth/google", // Cho phép truy cập link đăng nhập Google
+                        "/api/categories", "/api/categories/**",
+                        "/api/products", "/api/products/search", "/api/products/category/**", "/api/products/seller/**",
+                        "/api/auctions", "/api/auctions/search", "/api/auctions/ended", "/api/auctions/seller/**", "/api/auctions/{id}",
+                        "/api/bids/auction/**",
+                        "/api/images/**"
+                ).permitAll()
                 .requestMatchers("/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
-                .requestMatchers("/ws/**").permitAll()
-                .requestMatchers("/", "/index", "/index.html", "/favicon.ico", "/*.html", "/static/**", "/templates/**", "/css/**", "/js/**", "/images/**").permitAll()
+                .requestMatchers("/ws/**", "/socket.io/**").permitAll()
+                .requestMatchers("/error").permitAll() // Sửa lỗi 404 bị Spring biến thành 401 Unauthorized
+                // CHUẨN KIẾN TRÚC SPA: Cho phép tải UI Shell (HTML/CSS/JS). Dữ liệu thật được bảo vệ ở phía /api/**
+                .requestMatchers("/", "/index", "/index.html", "/admin.html", "/seller.html", "/user.html", "/favicon.ico", "/*.html", "/static/**", "/templates/**", "/css/**", "/js/**", "/images/**").permitAll()
                 
                 // Seller endpoints
+                // BỔ SUNG: Cho phép Seller truy cập vào các API của mình
+                .requestMatchers("/api/seller/**").hasAnyRole("SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/products", "/api/auctions").hasAnyRole("SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/products/**", "/api/auctions/**").hasAnyRole("SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/products/**", "/api/auctions/**").hasAnyRole("SELLER", "ADMIN")
@@ -130,7 +160,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.DELETE, "/api/admin/**").hasRole("ADMIN")
                 
                 // User authenticated endpoints
-                .requestMatchers(HttpMethod.GET, "/api/users/**").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/users/**", "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/users/**").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/bids/**").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/reviews/**").authenticated()

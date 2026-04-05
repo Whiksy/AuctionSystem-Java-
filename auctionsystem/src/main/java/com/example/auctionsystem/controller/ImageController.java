@@ -1,9 +1,9 @@
 package com.example.auctionsystem.controller;
 
 import com.example.auctionsystem.entity.ProductImage;
+import com.example.auctionsystem.entity.User;
+import com.example.auctionsystem.repository.UserRepository;
 import com.example.auctionsystem.repository.ProductImageRepository;
-import com.example.auctionsystem.logger.LoggerFactory;
-import com.example.auctionsystem.logger.LoggerFactory.AppLogger;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -29,10 +29,11 @@ import java.util.concurrent.TimeUnit;
 public class ImageController {
 
     private final ProductImageRepository productImageRepository;
-    private final AppLogger logger = LoggerFactory.getLogger("ImageController");
+    private final UserRepository userRepository; // Thêm UserRepository
 
-    public ImageController(ProductImageRepository productImageRepository) {
+    public ImageController(ProductImageRepository productImageRepository, UserRepository userRepository) {
         this.productImageRepository = productImageRepository;
+        this.userRepository = userRepository;
     }
 
     /**
@@ -57,6 +58,14 @@ public class ImageController {
             return ResponseEntity.notFound().build();
         }
 
+        // Nếu là URL mạng, chuyển hướng trình duyệt tới URL đó
+        if ("url".equals(image.getImageMimeType())) {
+            String url = new String(imageData, java.nio.charset.StandardCharsets.UTF_8);
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .header(HttpHeaders.LOCATION, url)
+                    .build();
+        }
+
         // Xử lý trường hợp image lưu dạng Base64 string
         String imageStr = new String(imageData);
         if (imageStr.startsWith("data:")) {
@@ -75,5 +84,29 @@ public class ImageController {
         headers.setCacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePublic());
 
         return new ResponseEntity<>(imageData, headers, HttpStatus.OK);
+    }
+
+    /**
+     * Lấy avatar của người dùng
+     * GET /api/images/user/{userId}/avatar
+     */
+    @GetMapping("/user/{userId}/avatar")
+    public ResponseEntity<byte[]> getUserAvatar(@PathVariable Integer userId) {
+        User user = userRepository.findById(userId).orElse(null);
+
+        if (user == null || user.getAvatar() == null || user.getAvatar().length == 0) {
+            // Có thể trả về một ảnh mặc định hoặc 404
+            return ResponseEntity.notFound().build();
+        }
+
+        byte[] avatarData = user.getAvatar();
+
+        // Giả định avatar được lưu dưới dạng ảnh jpeg.
+        // Để tốt hơn, nên có một trường `avatar_mime_type` trong DB.
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.IMAGE_JPEG);
+        headers.setCacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePublic());
+
+        return new ResponseEntity<>(avatarData, headers, HttpStatus.OK);
     }
 }

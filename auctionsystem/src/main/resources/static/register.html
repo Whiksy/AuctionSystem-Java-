@@ -152,6 +152,19 @@
                     <label for="regEmail" class="form-label">Email</label>
                     <input type="email" class="form-control" id="regEmail" placeholder="Nhập địa chỉ email" required>
                 </div>
+                <!-- Chèn vào file HTML chứa registerModal -->
+
+                <!-- Số điện thoại -->
+                <div class="mb-3">
+                    <label for="regPhone" class="form-label">Số điện thoại <span class="text-muted">(Tùy chọn)</span></label>
+                    <input type="tel" class="form-control" id="regPhone" placeholder="Ví dụ: 0987654321" pattern="^$|^(0[3|5|7|8|9])+([0-9]{8})$" title="Vui lòng nhập đúng định dạng SĐT Việt Nam" oninput="this.value = this.value.replace(/[^0-9]/g, '')" maxlength="10">
+                </div>
+
+                <!-- Địa chỉ -->
+                <div class="mb-3">
+                    <label for="regAddress" class="form-label">Địa chỉ</label>
+                    <input type="text" class="form-control" id="regAddress" placeholder="Ví dụ: 123 Đường ABC, Phường XYZ, Quận 1, TP.HCM" required>
+                </div>
 
                 <div class="mb-3">
                     <label for="regPassword" class="form-label">Mật khẩu</label>
@@ -241,10 +254,12 @@
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            name: document.getElementById('regName').value,
+                            fullName: document.getElementById('regName').value,
                             email: document.getElementById('regEmail').value,
                             password: document.getElementById('regPassword').value,
                             role: selectedRole,
+                            phone: document.getElementById('regPhone').value.trim(),
+                            address: document.getElementById('regAddress').value.trim(),
                             avatar: avatarBase64
                         })
                     });

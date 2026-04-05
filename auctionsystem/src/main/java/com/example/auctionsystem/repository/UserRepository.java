@@ -41,6 +41,11 @@ public interface UserRepository extends JpaRepository<User, Integer> {
     boolean existsByEmail(String email);
     
     /**
+     * Kiểm tra số điện thoại đã tồn tại hay chưa
+     */
+    boolean existsByPhone(String phone);
+    
+    /**
      * Tìm tất cả người dùng đang hoạt động
      */
     List<User> findByIsActiveTrue();

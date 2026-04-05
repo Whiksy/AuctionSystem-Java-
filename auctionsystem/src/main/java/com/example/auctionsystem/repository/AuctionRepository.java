@@ -66,10 +66,14 @@ public interface AuctionRepository extends JpaRepository<Auction, Integer>, JpaS
 
     org.springframework.data.domain.Page<Auction> findBySellerIdAndProductNameContaining(Integer sellerId, String productName, org.springframework.data.domain.Pageable pageable);
 
-    @Query("SELECT a FROM Auction a WHERE a.seller.id = :sellerId AND a.status = 'ENDED' AND a.winner IS NOT NULL AND (:searchTerm IS NULL OR a.product.name LIKE %:searchTerm%)")
+    @Query("SELECT a FROM Auction a WHERE a.seller.id = :sellerId AND a.status IN ('ENDED', 'PROCESSING') AND a.winner IS NOT NULL AND (:searchTerm IS NULL OR a.product.name LIKE %:searchTerm%)")
     org.springframework.data.domain.Page<Auction> findSoldItemsBySeller(@Param("sellerId") Integer sellerId, @Param("searchTerm") String searchTerm, org.springframework.data.domain.Pageable pageable);
 
-    Page<Auction> findDistinctByBidsBidderIdAndStatus(Integer bidderId, Auction.AuctionStatus status, Pageable pageable);
+    @Query("SELECT DISTINCT b.auction FROM Bid b WHERE b.bidder.id = :userId AND b.auction.status = :status")
+    Page<Auction> findAuctionsUserIsBiddingOn(@Param("userId") Integer userId, @Param("status") Auction.AuctionStatus status, Pageable pageable);
 
-    Page<Auction> findByWinnerIdOrderByEndDateDesc(Integer winnerId, Pageable pageable);
+    @Query("SELECT a FROM Auction a WHERE a.winner.id = :winnerId ORDER BY a.endDate DESC")
+    Page<Auction> findWonAuctionsByUserId(@Param("winnerId") Integer winnerId, Pageable pageable);
+
+    List<Auction> findByStatusAndCreatedAtBefore(Auction.AuctionStatus status, LocalDateTime date);
 }

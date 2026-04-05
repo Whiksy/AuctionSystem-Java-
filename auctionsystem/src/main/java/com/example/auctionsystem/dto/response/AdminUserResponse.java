@@ -11,7 +11,7 @@ public class AdminUserResponse {
     private Integer id;
     private String fullName;
     private String email;
-    private byte[] avatar;
+    private String avatarUrl;
     private Boolean isActive;
     private String roles;
 }

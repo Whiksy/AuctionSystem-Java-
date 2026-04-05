@@ -13,4 +13,7 @@ public class ChangePasswordRequest {
     @NotBlank(message = "Mật khẩu mới là bắt buộc")
     @Size(min = 6, message = "Mật khẩu mới phải có ít nhất 6 ký tự")
     private String newPassword;
+
+    @NotBlank(message = "Mã OTP là bắt buộc")
+    private String otp;
 }
